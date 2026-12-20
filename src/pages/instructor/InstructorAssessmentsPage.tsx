@@ -33,6 +33,7 @@ export const InstructorAssessmentsPage: React.FC = () => {
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [dataSource, setDataSource] = useState<'supabase' | 'local'>('local');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +55,7 @@ export const InstructorAssessmentsPage: React.FC = () => {
       setAssessments(res.assessments);
       setBatches(res.batches);
       setSubmissions(res.submissions);
+      setDataSource(res.dataSource);
     } catch (err: any) {
       setError(err?.message || 'Unable to load assessments.');
     } finally {
@@ -113,9 +115,16 @@ export const InstructorAssessmentsPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">
-            Assessment Management
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">
+              Assessment Management
+            </h2>
+            {!loading && (
+              <Badge variant={dataSource === 'supabase' ? 'success' : 'warning'} size="sm">
+                {dataSource === 'supabase' ? 'Live Supabase Sync' : 'Local Demo Only'}
+              </Badge>
+            )}
+          </div>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
             Create assessments, assign to your batches, configure rules & languages, and review student attempts.
           </p>
@@ -127,6 +136,22 @@ export const InstructorAssessmentsPage: React.FC = () => {
           </Button>
         </Link>
       </div>
+
+      {!loading && dataSource === 'local' && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-700 dark:text-amber-300">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 text-amber-500" />
+            <span>
+              <strong>Not synced to other devices:</strong> You are signed in with a local demo account. Sign in with your Supabase Instructor email &amp; password to publish assessments live for students on other laptops.
+            </span>
+          </div>
+          <Link to="/login" className="shrink-0">
+            <Button variant="outline" size="sm">
+              Sign In Live
+            </Button>
+          </Link>
+        </div>
+      )}
 
       {/* Filters */}
       <Card className="p-4 space-y-3">

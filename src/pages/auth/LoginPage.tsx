@@ -43,50 +43,49 @@ export const LoginPage: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      if (selectedRole === 'STUDENT') {
-        if (!supabase) throw new Error('Supabase is not configured. Set the required VITE_SUPABASE environment variables.');
-        const { data, error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (signInError) throw signInError;
-        if (!data.user || !data.session) throw new Error('Supabase did not return an authenticated session.');
-
-        const { data: profile, error: profileError } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('auth_user_id', data.user.id)
-          .single();
-        if (profileError) throw profileError;
-        if (!profile || profile.role !== 'STUDENT') {
-          await supabase.auth.signOut();
-          throw new Error('This account does not have a student profile.');
-        }
-
-        const user: User = {
-          id: profile.id,
-          name: profile.name,
-          email: profile.email,
-          role: profile.role,
-          avatar: profile.avatar || '',
-          universityId: profile.university_id || undefined,
-          universityName: profile.university_name || undefined,
-          collegeId: profile.college_id || undefined,
-          collegeName: profile.college_name || undefined,
-          collegeCode: profile.college_code || undefined,
-          departmentId: profile.department_id || undefined,
-          departmentName: profile.department_name || undefined,
-          status: profile.status,
-          joinedDate: profile.joined_date,
-          phone: profile.phone || undefined,
-          bio: profile.bio || undefined,
-        };
-        setAuthenticatedUser(user, data.session.access_token);
-        navigate(routeForUser(user.role));
-      } else {
-        const user = await login(selectedRole, email);
-        navigate(routeForUser(user.role));
+      if (!supabase) {
+        throw new Error('Supabase is not configured. Set the required VITE_SUPABASE environment variables.');
       }
+
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (signInError) throw signInError;
+      if (!data.user || !data.session) throw new Error('Supabase did not return an authenticated session.');
+
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('auth_user_id', data.user.id)
+        .single();
+      if (profileError || !profile) {
+        await supabase.auth.signOut();
+        throw new Error(
+          profileError?.message || 'No profile is linked to this Supabase account yet.'
+        );
+      }
+
+      const user: User = {
+        id: profile.id,
+        name: profile.name,
+        email: profile.email,
+        role: profile.role,
+        avatar: profile.avatar || '',
+        universityId: profile.university_id || undefined,
+        universityName: profile.university_name || undefined,
+        collegeId: profile.college_id || undefined,
+        collegeName: profile.college_name || undefined,
+        collegeCode: profile.college_code || undefined,
+        departmentId: profile.department_id || undefined,
+        departmentName: profile.department_name || undefined,
+        status: profile.status,
+        joinedDate: profile.joined_date,
+        phone: profile.phone || undefined,
+        bio: profile.bio || undefined,
+      };
+      setAuthenticatedUser(user, data.session.access_token);
+      navigate(routeForUser(user.role));
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : 'Unable to sign in.');
     } finally {
@@ -100,6 +99,9 @@ export const LoginPage: React.FC = () => {
     setEmail(demoUser.email);
     setIsLoading(true);
     try {
+      if (supabase) {
+        await supabase.auth.signOut().catch(() => undefined);
+      }
       const user = await login(role, demoUser.email);
       navigate(routeForUser(user.role));
     } finally {
@@ -137,9 +139,14 @@ export const LoginPage: React.FC = () => {
         {/* Quick Demo Switcher Card */}
         <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-2xl p-6 shadow-[var(--card-shadow)]">
           <div className="mb-5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
-              Demo access for staff roles:
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-1 mb-2.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Quick demo access (local browser):
+              </p>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Use email &amp; password below for live sync
+              </span>
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <button
                 type="button"

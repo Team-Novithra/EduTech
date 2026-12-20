@@ -159,8 +159,8 @@ export const InstructorDashboardPage: React.FC = () => {
                   {user.departmentName}
                 </Badge>
               )}
-              <Badge variant={snapshot.dataSource === 'supabase' ? 'success' : 'outline'} size="sm">
-                {snapshot.dataSource === 'supabase' ? 'Live Sync' : 'Workspace Mode'}
+              <Badge variant={snapshot.dataSource === 'supabase' ? 'success' : 'warning'} size="sm">
+                {snapshot.dataSource === 'supabase' ? 'Live Sync' : 'Local Demo Mode'}
               </Badge>
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] tracking-tight">
@@ -213,6 +213,22 @@ export const InstructorDashboardPage: React.FC = () => {
           </div>
         </div>
       </Card>
+
+      {snapshot.dataSource === 'local' && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-700 dark:text-amber-300">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 text-amber-500" />
+            <span>
+              <strong>Local Demo Mode:</strong> Assessments and assignments created in this session stay only in this browser and will not appear on other devices. Sign in with your Supabase Instructor email &amp; password to sync live.
+            </span>
+          </div>
+          <Link to="/login" className="shrink-0">
+            <Button variant="outline" size="sm">
+              Sign In with Supabase
+            </Button>
+          </Link>
+        </div>
+      )}
 
       {/* 5 Core KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,7 +13,6 @@ import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Batch, Question } from '@/types';
-import { questionService } from '@/services/questionService';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { instructorService } from '@/services/instructorService';
 
@@ -37,6 +36,7 @@ export const InstructorAssessmentBuilderPage: React.FC = () => {
   // Scoped assigned batches
   const [assignedBatches, setAssignedBatches] = useState<Batch[]>([]);
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
+  const [dataSource, setDataSource] = useState<'supabase' | 'local'>('local');
 
   // Step 1: Details & Scheduling
   const [title, setTitle] = useState('');
@@ -70,16 +70,24 @@ export const InstructorAssessmentBuilderPage: React.FC = () => {
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
 
   useEffect(() => {
+    if (!user) {
+      setLoadingInit(false);
+      return;
+    }
     Promise.all([
-      questionService.getQuestions(),
-      user ? instructorService.getAssignedBatches(user) : Promise.resolve({ batches: [] }),
+      instructorService.getScopedQuestions(user),
+      instructorService.getAssignedBatches(user),
     ])
-      .then(([qs, batchRes]) => {
-        setAvailableQuestions(qs);
+      .then(([qRes, batchRes]) => {
+        setAvailableQuestions(qRes.questions);
         setAssignedBatches(batchRes.batches);
+        setDataSource(batchRes.dataSource);
         if (batchRes.batches.length > 0) {
           setSelectedBatchIds([batchRes.batches[0].id]);
         }
+      })
+      .catch((err) => {
+        setSubmitError(err?.message || 'Unable to load batches and question bank.');
       })
       .finally(() => setLoadingInit(false));
   }, [user]);
@@ -141,6 +149,13 @@ export const InstructorAssessmentBuilderPage: React.FC = () => {
     setPublishing(true);
     setSubmitError(null);
     try {
+      const startIso = startDate
+        ? new Date(`${startDate}T00:00:00`).toISOString()
+        : new Date().toISOString();
+      const endIso = endDate
+        ? new Date(`${endDate}T23:59:59.999`).toISOString()
+        : new Date(Date.now() + 7 * 86400000).toISOString();
+
       await instructorService.createScopedAssessment(user, {
         title: title.trim(),
         description: description.trim(),
@@ -152,8 +167,8 @@ export const InstructorAssessmentBuilderPage: React.FC = () => {
         questionsCount: selectedQuestionIds.length,
         questionIds: selectedQuestionIds,
         status: publishMode,
-        startTime: new Date(startDate).toISOString(),
-        endTime: new Date(endDate).toISOString(),
+        startTime: startIso,
+        endTime: endIso,
         submissionsCount: 0,
         settings: {
           shuffleQuestions,
@@ -194,8 +209,29 @@ export const InstructorAssessmentBuilderPage: React.FC = () => {
           <ArrowLeft className="w-4 h-4 mr-1.5" />
           Back to Assessments
         </Button>
-        <span className="text-xs text-[var(--text-muted)] font-mono">Step {currentStep} of 4</span>
+        <div className="flex items-center gap-2">
+          <Badge variant={dataSource === 'supabase' ? 'success' : 'warning'} size="sm">
+            {dataSource === 'supabase' ? 'Live Supabase Sync' : 'Local Demo Only'}
+          </Badge>
+          <span className="text-xs text-[var(--text-muted)] font-mono">Step {currentStep} of 4</span>
+        </div>
       </div>
+
+      {dataSource === 'local' && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-700 dark:text-amber-300">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 text-amber-500" />
+            <span>
+              <strong>Local Demo Session:</strong> Publishing now saves only in this browser. Sign in with a real Supabase Instructor account on Login to make this assessment visible to students on other laptops.
+            </span>
+          </div>
+          <Link to="/login" className="shrink-0">
+            <Button variant="outline" size="sm">
+              Sign In Live
+            </Button>
+          </Link>
+        </div>
+      )}
 
       {submitError && (
         <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
@@ -377,8 +413,19 @@ export const InstructorAssessmentBuilderPage: React.FC = () => {
           </div>
 
           {filteredQuestions.length === 0 ? (
-            <div className="p-8 text-center border border-dashed border-[var(--border-default)] rounded-xl text-xs text-[var(--text-secondary)]">
-              No questions found in the Question Bank matching "{questionSearch}".
+            <div className="p-8 text-center border border-dashed border-[var(--border-default)] rounded-xl space-y-2.5 text-xs text-[var(--text-secondary)]">
+              <p>
+                {availableQuestions.length === 0
+                  ? 'No questions exist in your live Question Bank yet.'
+                  : `No questions found in the Question Bank matching "${questionSearch}".`}
+              </p>
+              {availableQuestions.length === 0 && (
+                <Link to="/instructor/question-bank" className="inline-block">
+                  <Button variant="outline" size="sm">
+                    Go to Question Bank
+                  </Button>
+                </Link>
+              )}
             </div>
           ) : (
             <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
