@@ -112,7 +112,16 @@ export const StudentPerformancePage: React.FC = () => {
                   <PolarAngleAxis dataKey="topic" stroke="#71717a" fontSize={11} />
                   <PolarRadiusAxis angle={30} domain={[0, 100]} stroke={isDark ? '#3f3f46' : '#d4d4d8'} />
                   <Radar name="Average score" dataKey="score" stroke={isDark ? '#fafafa' : '#18181b'} fill={isDark ? '#fafafa' : '#18181b'} fillOpacity={0.25} />
-                  <Tooltip />
+                  <Tooltip
+                    formatter={(value) => [`${value}`, 'Average score']}
+                    contentStyle={{
+                      backgroundColor: isDark ? '#18181b' : '#ffffff',
+                      border: `1px solid ${isDark ? '#3f3f46' : '#d4d4d8'}`,
+                      borderRadius: '0.75rem',
+                    }}
+                    labelStyle={{ color: isDark ? '#fafafa' : '#18181b' }}
+                    itemStyle={{ color: isDark ? '#fafafa' : '#18181b' }}
+                  />
                 </RadarChart>
               </ResponsiveContainer>
             ) : <div className="h-full flex items-center justify-center text-sm text-[var(--text-muted)]">No topic performance to show yet.</div>}
@@ -132,9 +141,28 @@ export const StudentPerformancePage: React.FC = () => {
                 <AreaChart data={recentSubmissions}>
                   <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#27272a' : '#e4e4e7'} opacity={0.6} />
                   <XAxis dataKey="submittedAt" tickFormatter={(value: string) => formatDate(value)} stroke="#71717a" fontSize={10} />
-                  <YAxis stroke="#71717a" fontSize={11} allowDecimals={false} />
-                  <Tooltip labelFormatter={(value) => formatDate(String(value))} />
-                  <Area type="monotone" dataKey="score" name="Points" stroke={isDark ? '#fafafa' : '#18181b'} fill={isDark ? '#fafafa' : '#18181b'} fillOpacity={0.15} />
+                  <YAxis domain={[0, 'dataMax + 10']} stroke="#71717a" fontSize={11} allowDecimals={false} />
+                  <Tooltip
+                    labelFormatter={(value) => formatDate(String(value))}
+                    formatter={(value) => [`${value} points`, 'Score']}
+                    contentStyle={{
+                      backgroundColor: 'var(--bg-surface)',
+                      border: '1px solid var(--border-default)',
+                      borderRadius: '0.75rem',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="score"
+                    name="Points"
+                    stroke={isDark ? '#fafafa' : '#18181b'}
+                    strokeWidth={2}
+                    fill={isDark ? '#fafafa' : '#18181b'}
+                    fillOpacity={0.06}
+                    dot={{ r: 3, fill: isDark ? '#fafafa' : '#18181b', strokeWidth: 0 }}
+                    activeDot={{ r: 5, strokeWidth: 2, stroke: isDark ? '#18181b' : '#fafafa' }}
+                  />
                 </AreaChart>
               </ResponsiveContainer>
             ) : <div className="h-full flex items-center justify-center text-sm text-[var(--text-muted)]">No submissions recorded yet.</div>}
