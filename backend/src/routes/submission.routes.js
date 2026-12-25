@@ -1,4 +1,5 @@
 const express = require('express');
+const ts = require('typescript');
 const store = require('../data/store');
 const { execute, listLanguages } = require('../services/judge0.service');
 
@@ -31,12 +32,38 @@ function parseFunctionArgs(input) {
   try { return [JSON.parse(trimmed)]; } catch { return [trimmed]; }
 }
 
+function findFunctionName(sourceCode, language) {
+  const scriptKind = language === 'typescript' ? ts.ScriptKind.TS : ts.ScriptKind.JS;
+  const sourceFile = ts.createSourceFile('solution', sourceCode, ts.ScriptTarget.Latest, true, scriptKind);
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) return statement.name.text;
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (
+        ts.isIdentifier(declaration.name) &&
+        declaration.initializer &&
+        (ts.isArrowFunction(declaration.initializer) || ts.isFunctionExpression(declaration.initializer))
+      ) {
+        return declaration.name.text;
+      }
+    }
+  }
+  return 'solution';
+}
+
 function functionSource(sourceCode, language, args) {
   if (language === 'javascript' || language === 'typescript') {
-    const js = sourceCode
-      .replace(/:\s*[A-Za-z_$][\w<>\[\],.? |]*\s*(?=[=,){}])/g, '')
-      .replace(/<[A-Za-z_$][\w<>\[\],.? |]*>/g, '');
-    return `${js}\nconst __args = ${JSON.stringify(args)};\nconst __result = solution(...__args);\nconsole.log(JSON.stringify(__result));`;
+    const functionName = findFunctionName(sourceCode, language);
+    const wrappedSource = `${sourceCode}\nconst __args = ${JSON.stringify(args)};\nconst __result = ${functionName}(...__args);\nconsole.log(JSON.stringify(__result));`;
+    if (language === 'typescript') {
+      return ts.transpileModule(wrappedSource, {
+        compilerOptions: {
+          target: ts.ScriptTarget.ES2020,
+          module: ts.ModuleKind.CommonJS,
+        },
+      }).outputText;
+    }
+    return wrappedSource;
   }
   if (language === 'python') {
     return `${sourceCode}\nimport json\n__args = json.loads(${JSON.stringify(JSON.stringify(args))})\nprint(json.dumps(solution(*__args)))`;
@@ -104,7 +131,7 @@ router.post('/run', async (request, response, next) => {
         : body.sourceCode;
       const execution = await execute({
         sourceCode,
-        language,
+        language: language === 'typescript' ? 'javascript' : language,
         input: ['cpp', 'java'].includes(language) ? testCase.input : '',
       });
       const statusId = execution.status?.id;

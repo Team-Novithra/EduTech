@@ -17,6 +17,7 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "helmet": "^8.0.0",
-    "react-example": "file:.."
+    "react-example": "file:..",
+    "typescript": "~5.8.2"
   }
 }

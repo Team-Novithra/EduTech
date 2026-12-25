@@ -25,6 +25,8 @@ export const StudentLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [studentSummary, setStudentSummary] = useState<StudentSummary | null>(null);
   const [studentSummaryError, setStudentSummaryError] = useState<string | null>(null);
+  const [liveAssessmentCount, setLiveAssessmentCount] = useState<number | null>(null);
+  const [assessmentCountError, setAssessmentCountError] = useState<string | null>(null);
   const user = useAuthStore((state) => state.user);
   const location = useLocation();
 
@@ -37,6 +39,24 @@ export const StudentLayout: React.FC = () => {
     }).catch((error: unknown) => {
       if (active) {
         setStudentSummaryError(error instanceof Error ? error.message : 'Unable to load student metrics.');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  React.useEffect(() => {
+    let active = true;
+    setLiveAssessmentCount(null);
+    setAssessmentCountError(null);
+    studentService.getAssessments().then((assessments) => {
+      if (active) {
+        setLiveAssessmentCount(assessments.filter((assessment) => assessment.status === 'IN_PROGRESS').length);
+      }
+    }).catch((error: unknown) => {
+      if (active) {
+        setAssessmentCountError(error instanceof Error ? error.message : 'Unable to load assessments.');
       }
     });
     return () => {
@@ -193,9 +213,19 @@ export const StudentLayout: React.FC = () => {
             <FileCode2 className="w-4 h-4 text-[var(--text-muted)]" />
             <div className="flex items-center justify-between flex-1">
               <span>Assessments</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-[var(--bg-surface-secondary)] text-[var(--text-primary)] border border-[var(--border-default)] font-mono font-bold">1 LIVE</span>
+              <span
+                className="px-1.5 py-0.2 rounded-full text-[10px] bg-[var(--bg-surface-secondary)] text-[var(--text-primary)] border border-[var(--border-default)] font-mono font-bold"
+                title={assessmentCountError || undefined}
+              >
+                {liveAssessmentCount === null ? '— LIVE' : `${liveAssessmentCount} LIVE`}
+              </span>
             </div>
           </NavLink>
+          {assessmentCountError && (
+            <p role="alert" className="px-3 text-[10px] text-red-600 dark:text-red-400">
+              Live assessment count unavailable: {assessmentCountError}
+            </p>
+          )}
 
           <NavLink to="/student/assignments" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
             <FileText className="w-4 h-4 text-[var(--text-muted)]" />

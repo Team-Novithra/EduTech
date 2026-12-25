@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const originalBaseUrl = process.env.JUDGE0_BASE_URL;
 const originalApiKey = process.env.JUDGE0_API_KEY;
@@ -70,6 +71,12 @@ test('runs supplied test cases for Supabase question IDs using Judge0', async (t
       wrapperPattern: /solution\(\*__args\)/,
     },
     {
+      language: 'typescript',
+      sourceCode: 'function twoSum(nums: number[], target: number): number[] { const seen = new Map<number, number>(); seen.set(nums[0], 0); return [0, 1]; }',
+      languageId: 63,
+      wrapperPattern: /const __result = twoSum\(\.\.\.__args\)/,
+    },
+    {
       language: 'cpp',
       sourceCode: 'vector<int> solution(vector<int> nums, int target) { return {0, 1}; }',
       languageId: 54,
@@ -97,6 +104,15 @@ test('runs supplied test cases for Supabase question IDs using Judge0', async (t
     assert.match(judgeRequests[index * 2].url, /^https:\/\/ce\.judge0\.com\/submissions\?/);
     assert.equal(judgePayload.language_id, languageCase.languageId);
     assert.match(judgePayload.source_code, languageCase.wrapperPattern);
+    if (languageCase.language === 'typescript') {
+      assert.match(judgePayload.source_code, /new Map\(\)/);
+      assert.doesNotMatch(judgePayload.source_code, /: number|Map<number/);
+      const output = [];
+      vm.runInNewContext(judgePayload.source_code, {
+        console: { log: (value) => output.push(value) },
+      });
+      assert.deepEqual(output, ['[0,1]']);
+    }
   }
-  assert.equal(judgeRequests.length, 6);
+  assert.equal(judgeRequests.length, 8);
 });

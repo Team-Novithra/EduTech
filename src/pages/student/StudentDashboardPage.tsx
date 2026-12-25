@@ -356,13 +356,23 @@ export const StudentDashboardPage: React.FC = () => {
                 <p className="text-[11px] text-[var(--text-secondary)]">
                   {as.durationMinutes} mins • {as.questionsCount} Coding Tasks • {as.totalPoints} PTS
                 </p>
-                {as.questionIds[0] && as.status !== 'COMPLETED' && as.status !== 'EXPIRED' ? (
+                {as.status === 'IN_PROGRESS' && as.questionIds[0] ? (
                   <Link to={`/student/assessments/${as.id}/question/${as.questionIds[0]}`} className="block mt-1">
-                    <Button variant={as.status === 'IN_PROGRESS' ? 'primary' : 'outline'} size="sm" className="w-full">
-                      {as.status === 'IN_PROGRESS' ? 'Resume IDE' : 'View Test'}
+                    <Button variant="primary" size="sm" className="w-full">
+                      Start Assessment
                     </Button>
                   </Link>
-                ) : <p className="text-[11px] text-[var(--text-muted)]">No available questions.</p>}
+                ) : as.status === 'UPCOMING' ? (
+                  <Link to={`/student/assessments?assessmentId=${encodeURIComponent(as.id)}`} className="block mt-1">
+                    <Button variant="outline" size="sm" className="w-full">
+                      View Assessment Details
+                    </Button>
+                  </Link>
+                ) : (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {as.questionIds.length ? as.status : 'No available questions.'}
+                  </p>
+                )}
               </div>
             ))}
             {!isLoading && !assessments.length && <p className="text-xs text-[var(--text-muted)]">No assessments assigned to your batches.</p>}
@@ -436,7 +446,7 @@ export const StudentDashboardPage: React.FC = () => {
                     Due: {formatDate(ag.dueDate)} • {ag.totalPoints} Points • {ag.studentSubmission ? ag.studentSubmission.status : 'Not submitted'}
                   </p>
                 </div>
-                <Link to={`/student/assignments`}>
+                <Link to={`/student/assignments?assignmentId=${encodeURIComponent(ag.id)}`}>
                   <Button variant="outline" size="sm">
                     Open Lab
                   </Button>

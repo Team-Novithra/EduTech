@@ -344,6 +344,7 @@ export interface Assignment {
   dueDate: string;
   totalPoints: number;
   status: 'ACTIVE' | 'DRAFT' | 'CLOSED';
+  allowedLanguages?: string[];
   submissionsCount: number;
   totalStudents: number;
   attachments?: { name: string; size: string; url: string }[];
@@ -363,6 +364,7 @@ export interface AssignmentSubmission {
   maxGrade: number;
   feedback?: string;
   content: string;
+  language?: string;
   fileName?: string;
 }
 

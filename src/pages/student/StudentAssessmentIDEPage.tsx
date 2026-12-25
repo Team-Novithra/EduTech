@@ -17,12 +17,13 @@ import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { executionService, CodeExecutionResponse } from '@/services/executionService';
-import { studentService } from '@/services/studentService';
+import { studentService, StudentSubmission } from '@/services/studentService';
 import { Question } from '@/types';
 import { StudentAssessment } from '@/services/studentService';
+import { getAssessmentDeadline, getAssessmentTimerStorageKey } from '@/lib/studentAssessmentProgress';
 
-type SupportedLanguage = 'javascript' | 'python' | 'cpp' | 'java';
-const supportedLanguages: SupportedLanguage[] = ['javascript', 'python', 'cpp', 'java'];
+type SupportedLanguage = 'javascript' | 'typescript' | 'python' | 'cpp' | 'java';
+const supportedLanguages: SupportedLanguage[] = ['javascript', 'typescript', 'python', 'cpp', 'java'];
 
 function getSupportedLanguage(language: string): SupportedLanguage {
   return supportedLanguages.includes(language as SupportedLanguage)
@@ -37,6 +38,8 @@ export const StudentAssessmentIDEPage: React.FC = () => {
 
   const [assessment, setAssessment] = useState<StudentAssessment | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [studentId, setStudentId] = useState<string | null>(null);
+  const [studentSubmissions, setStudentSubmissions] = useState<StudentSubmission[]>([]);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
 
   // Editor State
@@ -68,13 +71,22 @@ export const StudentAssessmentIDEPage: React.FC = () => {
         return;
       }
       try {
-        const [{ assessment: currentAssessment, questions: assessmentQuestions }, preferences] = await Promise.all([
+        const [
+          { assessment: currentAssessment, questions: assessmentQuestions },
+          preferences,
+          submissions,
+          profile,
+        ] = await Promise.all([
           studentService.getAssessmentQuestions(assessmentId),
           studentService.getPreferences(),
+          studentService.getSubmissions(),
+          studentService.getProfile(),
         ]);
         if (!active) return;
         setAssessment(currentAssessment);
         setQuestions(assessmentQuestions);
+        setStudentId(profile.id);
+        setStudentSubmissions(submissions.filter((submission) => submission.assessmentId === assessmentId));
         setLanguage(getSupportedLanguage(preferences.preferredLanguage));
         const foundIndex = assessmentQuestions.findIndex((question) => question.id === questionId);
         if (foundIndex >= 0) setCurrentQuestionIndex(foundIndex);
@@ -93,29 +105,52 @@ export const StudentAssessmentIDEPage: React.FC = () => {
 
   // Set initial template when question or language changes
   useEffect(() => {
-    if (currentQuestion) {
-      const starter = currentQuestion.starterCode[language] || '';
-      setCode(starter);
-      setExecutionResult(null);
+    if (!currentQuestion || !assessmentId || !studentId) return;
+    const savedSubmission = studentSubmissions.find((submission) =>
+      submission.questionId === currentQuestion.id
+    );
+    const draftKey = `student-assessment-draft:${studentId}:${assessmentId}:${currentQuestion.id}`;
+    let draft: string | null = null;
+    try {
+      draft = localStorage.getItem(draftKey);
+    } catch (storageError) {
+      setActionError(storageError instanceof Error ? storageError.message : 'Unable to restore your saved code.');
     }
-  }, [currentQuestionIndex, questions, language]);
+    setCode(draft ?? savedSubmission?.code ?? currentQuestion.starterCode[language] ?? '');
+    setExecutionResult(null);
+  }, [currentQuestion, assessmentId, studentId, studentSubmissions, language]);
 
   // Countdown Timer Hook
   useEffect(() => {
-    if (!assessment) return;
-    setSecondsRemaining(assessment.durationMinutes * 60);
-    const timer = setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleSubmitAssessment();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [assessment]);
+    if (!assessment || !assessmentId || !studentId) return;
+    const storageKey = getAssessmentTimerStorageKey(studentId, assessmentId);
+    let startedAt: number;
+    try {
+      const savedStartValue = localStorage.getItem(storageKey);
+      const savedStart = Number(savedStartValue);
+      if (Number.isFinite(savedStart) && savedStart > 0) {
+        startedAt = savedStart;
+      } else {
+        startedAt = Date.now();
+        localStorage.setItem(storageKey, String(startedAt));
+      }
+    } catch (storageError) {
+      setActionError(storageError instanceof Error ? storageError.message : 'Unable to save the assessment timer.');
+      startedAt = Date.now();
+    }
+    const deadline = getAssessmentDeadline(startedAt, assessment.durationMinutes, assessment.endTime);
+    const updateTimer = () => {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setSecondsRemaining(remaining);
+      if (remaining === 0) {
+        window.clearInterval(timer);
+        navigate('/student/assessments');
+      }
+    };
+    const timer = window.setInterval(updateTimer, 1000);
+    updateTimer();
+    return () => window.clearInterval(timer);
+  }, [assessment, assessmentId, studentId, navigate]);
 
   // Proctoring: Tab switch detector
   useEffect(() => {
@@ -198,7 +233,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
         currentQuestion.testCases
       );
       setExecutionResult(res);
-      await studentService.createSubmission({
+      const savedSubmission = await studentService.createSubmission({
         assessmentId: assessment?.id,
         assessmentTitle: assessment?.title,
         questionId: currentQuestion.id,
@@ -216,6 +251,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
         memoryUsedMb: res.memoryUsedMb,
         testCaseResults: res.testCaseResults,
       });
+      setStudentSubmissions((current) => [savedSubmission, ...current]);
 
       // Move to next question if exists
       if (currentQuestionIndex < questions.length - 1) {
@@ -230,9 +266,22 @@ export const StudentAssessmentIDEPage: React.FC = () => {
     }
   };
 
-  const handleSubmitAssessment = () => {
+  function handleSubmitAssessment() {
     setIsSubmitModalOpen(false);
     navigate('/student/assessments');
+  }
+
+  const handleCodeChange = (nextCode: string) => {
+    setCode(nextCode);
+    if (!assessmentId || !studentId || !currentQuestion) return;
+    try {
+      localStorage.setItem(
+        `student-assessment-draft:${studentId}:${assessmentId}:${currentQuestion.id}`,
+        nextCode
+      );
+    } catch (storageError) {
+      setActionError(storageError instanceof Error ? storageError.message : 'Unable to save your code draft.');
+    }
   };
 
   const toggleFullscreen = () => {
@@ -323,10 +372,10 @@ export const StudentAssessmentIDEPage: React.FC = () => {
           </div>
 
           {/* Tab Switch warning badge */}
-          {tabSwitches > 0 && (
+          {tabSwitches > 0 && assessment?.settings.proctoring.tabSwitchLimit > 0 && (
             <Badge variant="warning" size="sm" className="hidden sm:inline-flex">
               <Shield className="w-3 h-3 mr-1" />
-              {tabSwitches}/3 Violations
+              {tabSwitches}/{assessment.settings.proctoring.tabSwitchLimit} tab switches
             </Badge>
           )}
 
@@ -473,6 +522,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
                 className="bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-md px-2 py-1 text-xs font-mono text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-[var(--border-focus)]"
               >
                 <option value="javascript">JavaScript (Node.js)</option>
+                <option value="typescript">TypeScript</option>
                 <option value="python">Python 3.11</option>
                 <option value="cpp">C++ (GCC 13)</option>
                 <option value="java">Java 21</option>
@@ -509,7 +559,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
             {/* Editable code buffer */}
             <textarea
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => handleCodeChange(e.target.value)}
               className="flex-1 p-3 bg-transparent text-[var(--text-primary)] font-mono text-xs leading-relaxed focus:outline-none resize-none overflow-y-auto whitespace-pre tab-4"
               spellCheck={false}
               autoCapitalize="none"
@@ -675,7 +725,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
         isOpen={isSubmitModalOpen}
         onClose={() => setIsSubmitModalOpen(false)}
         title="Submit & Conclude Assessment?"
-        description="Are you sure you want to finalize your answers? You will not be able to re-enter this test session."
+        description="Submitted answers are saved. Unsubmitted questions remain unanswered, and you can continue this assessment while it is open."
       >
         <div className="space-y-4 text-xs">
           <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-xl border border-[var(--border-default)] space-y-1.5">

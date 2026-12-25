@@ -53,8 +53,10 @@ export const ProblemWorkspacePage: React.FC<ProblemWorkspacePageProps> = ({ role
   );
   const problemIndex = problem ? questions.findIndex((item) => item.id === problem.id) : -1;
   const languages = useMemo(
-    () => problem ? Object.keys(problem.starterCode).filter((item) => item !== 'typescript') : [],
-    [problem]
+    () => problem
+      ? Object.keys(problem.starterCode).filter((item) => role === 'STUDENT' || item !== 'typescript')
+      : [],
+    [problem, role]
   );
   const activeCode =
     codeByLanguage[language] ??

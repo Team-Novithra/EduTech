@@ -31,6 +31,20 @@ type ProfileRow = {
 export interface StudentProfile extends User {
   batchIds: string[];
   batchName: string;
+  enrollments: StudentEnrollment[];
+}
+
+export interface StudentEnrollment {
+  batchId: string;
+  batchName: string;
+  enrolledAt: string;
+}
+
+export interface StudentProfileUpdate {
+  name: string;
+  avatar: string;
+  phone: string;
+  bio: string;
 }
 
 export interface StudentSubmission extends Submission {
@@ -60,19 +74,55 @@ export interface StudentExecutionLog {
   attemptNumber?: number;
 }
 
-export interface StudentAssessment extends Omit<Assessment, 'submissionsCount'> {}
+export interface StudentAssessment extends Omit<Assessment, 'submissionsCount'> {
+  studentProgress: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+  submittedQuestionIds: string[];
+  studentScore: number;
+}
 
 export interface StudentWork extends Omit<AssignmentSubmission, 'studentName' | 'studentEmail'> {}
 
 export interface StudentAssignment extends Omit<Assignment, 'submissionsCount' | 'totalStudents'> {
+  allowedLanguages: string[];
   studentSubmission?: StudentWork;
 }
 
-export interface StudentAnnouncement {
+export type StudentNotificationType =
+  | 'live_class'
+  | 'assessment_upcoming'
+  | 'assignment_deadline'
+  | 'assessment_result'
+  | 'assignment_evaluation'
+  | 'announcement';
+
+export interface StudentNotification {
   id: string;
+  type: StudentNotificationType;
   title: string;
   message: string;
   createdAt: string;
+  readAt: string | null;
+  entityType?: string;
+  entityId?: string;
+  actionUrl?: string;
+}
+
+export interface StudentNotificationPreferences {
+  liveClassEnabled: boolean;
+  assessmentUpcomingEnabled: boolean;
+  assignmentDeadlineEnabled: boolean;
+  assessmentResultsEnabled: boolean;
+  assignmentEvaluationEnabled: boolean;
+  instructorAnnouncementsEnabled: boolean;
+  classReminderHours: number;
+  assessmentReminderHours: number;
+  assignmentReminderHours: number;
+  emailNotificationsEnabled: boolean;
+  emailClassAlertsEnabled: boolean;
+  emailAssessmentAlertsEnabled: boolean;
+  emailAssignmentAlertsEnabled: boolean;
+  emailResultsEnabled: boolean;
+  emailAnnouncementsEnabled: boolean;
 }
 
 export interface StudentPreferences {
@@ -131,6 +181,26 @@ const defaultPreferences: StudentPreferences = {
   successSoundEnabled: true,
 };
 
+const defaultNotificationPreferences: StudentNotificationPreferences = {
+  liveClassEnabled: true,
+  assessmentUpcomingEnabled: true,
+  assignmentDeadlineEnabled: true,
+  assessmentResultsEnabled: true,
+  assignmentEvaluationEnabled: true,
+  instructorAnnouncementsEnabled: true,
+  classReminderHours: 24,
+  assessmentReminderHours: 24,
+  assignmentReminderHours: 24,
+  emailNotificationsEnabled: false,
+  emailClassAlertsEnabled: true,
+  emailAssessmentAlertsEnabled: true,
+  emailAssignmentAlertsEnabled: true,
+  emailResultsEnabled: true,
+  emailAnnouncementsEnabled: true,
+};
+
+const supportedAssignmentLanguages = ['javascript', 'typescript', 'python', 'cpp', 'java'];
+
 function requireSupabase() {
   if (!supabase) {
     throw new Error('Supabase is not configured. Set the required VITE_SUPABASE environment variables.');
@@ -142,7 +212,7 @@ function throwOnError(error: { message: string } | null) {
   if (error) throw new Error(error.message);
 }
 
-function mapProfile(row: ProfileRow, batchIds: string[], batchNames: string[]): StudentProfile {
+function mapProfile(row: ProfileRow, enrollments: StudentEnrollment[]): StudentProfile {
   return {
     id: row.id,
     name: row.name,
@@ -160,8 +230,9 @@ function mapProfile(row: ProfileRow, batchIds: string[], batchNames: string[]): 
     joinedDate: row.joined_date,
     phone: row.phone || undefined,
     bio: row.bio || undefined,
-    batchIds,
-    batchName: batchNames.join(', '),
+    batchIds: enrollments.map((enrollment) => enrollment.batchId),
+    batchName: enrollments.map((enrollment) => enrollment.batchName).join(', '),
+    enrollments,
   };
 }
 
@@ -212,6 +283,9 @@ function mapAssessment(row: Record<string, any>): StudentAssessment {
     questionsCount: (row.question_ids || []).length,
     createdAt: row.created_at,
     authorName: row.author_name || undefined,
+    studentProgress: 'NOT_STARTED',
+    submittedQuestionIds: [],
+    studentScore: 0,
   };
 }
 
@@ -308,6 +382,7 @@ function toStudentAssignment(
         maxGrade: submission.max_grade,
         feedback: submission.feedback || undefined,
         content: submission.content,
+        language: submission.language || undefined,
         fileName: submission.file_name || undefined,
       }
     : undefined;
@@ -321,6 +396,9 @@ function toStudentAssignment(
     dueDate: row.due_date,
     totalPoints: row.total_points,
     status: row.status,
+    allowedLanguages: Array.isArray(row.allowed_languages)
+      ? row.allowed_languages.filter((language: string) => supportedAssignmentLanguages.includes(language))
+      : supportedAssignmentLanguages,
     tags: row.tags || [],
     attachments: row.attachments || [],
     createdAt: row.created_at,
@@ -353,18 +431,19 @@ class StudentService {
 
       const { data: enrollments, error: enrollmentError } = await client
         .from('batch_enrollments')
-        .select('batch_id, batches(name)')
+        .select('batch_id, enrolled_at, batches(name)')
         .eq('student_id', row.id);
       throwOnError(enrollmentError);
 
-      const batchIds = (enrollments || []).map((item) => item.batch_id);
-      const batchNames = (enrollments || [])
-        .map((item) => {
-          const batch = item.batches as unknown as { name?: string } | null;
-          return batch?.name;
-        })
-        .filter((name): name is string => Boolean(name));
-      return mapProfile(row as ProfileRow, batchIds, batchNames);
+      const enrollmentDetails = (enrollments || []).map((item) => {
+        const batch = item.batches as unknown as { name?: string } | null;
+        return {
+          batchId: item.batch_id,
+          batchName: batch?.name || 'Batch',
+          enrolledAt: item.enrolled_at,
+        };
+      });
+      return mapProfile(row as ProfileRow, enrollmentDetails);
     })().catch((error: unknown) => {
       this.profilePromise = null;
       this.profileAuthId = null;
@@ -372,6 +451,51 @@ class StudentService {
     });
 
     return this.profilePromise;
+  }
+
+  async updatePersonalProfile(updates: StudentProfileUpdate): Promise<StudentProfile> {
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const name = updates.name.trim();
+    const avatar = updates.avatar.trim();
+    const phone = updates.phone.trim();
+    const bio = updates.bio.trim();
+
+    if (!name || name.length > 120) {
+      throw new Error('Name is required and must be 120 characters or fewer.');
+    }
+    if (avatar.length > 2048) {
+      throw new Error('Profile photo URL must be 2048 characters or fewer.');
+    }
+    if (avatar) {
+      let photoUrl: URL;
+      try {
+        photoUrl = new URL(avatar);
+      } catch {
+        throw new Error('Enter a valid HTTPS profile photo URL.');
+      }
+      if (photoUrl.protocol !== 'https:') {
+        throw new Error('Profile photo URL must use HTTPS.');
+      }
+    }
+    if (phone.length > 40) throw new Error('Phone number must be 40 characters or fewer.');
+    if (bio.length > 500) throw new Error('Bio must be 500 characters or fewer.');
+
+    const { error } = await client
+      .from('profiles')
+      .update({
+        name,
+        avatar,
+        phone: phone || null,
+        bio: bio || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', profile.id);
+    throwOnError(error);
+
+    this.profilePromise = null;
+    this.profileAuthId = null;
+    return this.getProfile();
   }
 
   async getAssessments(): Promise<StudentAssessment[]> {
@@ -385,7 +509,46 @@ class StudentService {
       .overlaps('batch_ids', profile.batchIds)
       .order('start_time', { ascending: true });
     throwOnError(error);
-    return (data || []).map((row) => mapAssessment(row));
+    const assessments = (data || []).map((row) => mapAssessment(row));
+    if (!assessments.length) return [];
+
+    const { data: submissionRows, error: submissionError } = await client
+      .from('submissions')
+      .select('assessment_id, question_id, score, submitted_at, id')
+      .eq('student_id', profile.id)
+      .in('assessment_id', assessments.map((assessment) => assessment.id))
+      .order('submitted_at', { ascending: false })
+      .order('id', { ascending: false });
+    throwOnError(submissionError);
+
+    const latestSubmissionByQuestion = new Map<string, Record<string, any>>();
+    for (const row of submissionRows || []) {
+      const key = `${row.assessment_id}:${row.question_id}`;
+      if (!latestSubmissionByQuestion.has(key)) {
+        latestSubmissionByQuestion.set(key, row);
+      }
+    }
+
+    return assessments.map((assessment) => {
+      const submittedQuestionIds = assessment.questionIds.filter((questionId) =>
+        latestSubmissionByQuestion.has(`${assessment.id}:${questionId}`)
+      );
+      const studentScore = submittedQuestionIds.reduce(
+        (score, questionId) =>
+          score + Number(latestSubmissionByQuestion.get(`${assessment.id}:${questionId}`)?.score || 0),
+        0
+      );
+      return {
+        ...assessment,
+        studentProgress: submittedQuestionIds.length === 0
+          ? 'NOT_STARTED'
+          : submittedQuestionIds.length === assessment.questionIds.length
+            ? 'COMPLETED'
+            : 'IN_PROGRESS',
+        submittedQuestionIds,
+        studentScore,
+      };
+    });
   }
 
   async getPublishedQuestions(): Promise<Question[]> {
@@ -405,6 +568,13 @@ class StudentService {
     const assessments = await this.getAssessments();
     const assessment = assessments.find((item) => item.id === assessmentId);
     if (!assessment) throw new Error('Assessment not found or not assigned to your batch.');
+    if (assessment.status !== 'IN_PROGRESS') {
+      throw new Error(
+        assessment.status === 'UPCOMING'
+          ? 'This assessment is not open yet.'
+          : 'This assessment is no longer available.'
+      );
+    }
     if (!assessment.questionIds.length) return { assessment, questions: [] };
 
     const { data: questionRows, error } = await client
@@ -618,13 +788,17 @@ class StudentService {
     });
   }
 
-  async submitAssignment(assignmentId: string, content: string): Promise<AssignmentSubmission> {
+  async submitAssignment(assignmentId: string, content: string, language: string): Promise<AssignmentSubmission> {
     const client = requireSupabase();
     const profile = await this.getProfile();
     const assignment = (await this.getAssignments()).find((item) => item.id === assignmentId);
     if (!assignment) throw new Error('Assignment not found or not assigned to your batch.');
     if (assignment.status !== 'ACTIVE') throw new Error('This assignment is not accepting submissions.');
     if (assignment.studentSubmission) throw new Error('You have already submitted this assignment.');
+    if (!assignment.allowedLanguages.includes(language)) {
+      throw new Error('The selected programming language is not allowed for this assignment.');
+    }
+    if (!content.trim()) throw new Error('Add your code solution before submitting.');
     const status = new Date(assignment.dueDate) < new Date() ? 'LATE' : 'SUBMITTED';
     const { data, error } = await client
       .from('assignment_submissions')
@@ -633,7 +807,8 @@ class StudentService {
         student_id: profile.id,
         status,
         max_grade: assignment.totalPoints,
-        content,
+        content: content.trim(),
+        language,
       })
       .select('*')
       .single();
@@ -650,27 +825,122 @@ class StudentService {
       maxGrade: data.max_grade,
       feedback: data.feedback || undefined,
       content: data.content,
+      language: data.language || undefined,
       fileName: data.file_name || undefined,
     };
   }
 
-  async getNotifications(): Promise<StudentAnnouncement[]> {
+  async getNotifications(): Promise<StudentNotification[]> {
     const client = requireSupabase();
     const profile = await this.getProfile();
-    if (!profile.batchIds.length) return [];
+    const { error: syncError } = await client.rpc('sync_student_notification_reminders');
+    throwOnError(syncError);
     const { data, error } = await client
-      .from('announcements')
+      .from('student_notifications')
       .select('*')
-      .eq('status', 'PUBLISHED')
-      .overlaps('batch_ids', profile.batchIds)
-      .order('publish_at', { ascending: false });
+      .eq('student_id', profile.id)
+      .order('created_at', { ascending: false });
     throwOnError(error);
     return (data || []).map((row) => ({
       id: row.id,
+      type: row.type,
       title: row.title,
       message: row.message,
-      createdAt: row.publish_at,
+      createdAt: row.created_at,
+      readAt: row.read_at,
+      entityType: row.entity_type || undefined,
+      entityId: row.entity_id || undefined,
+      actionUrl: row.action_url || undefined,
     }));
+  }
+
+  async markNotificationRead(notificationId: string): Promise<void> {
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const { error } = await client
+      .from('student_notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('id', notificationId)
+      .eq('student_id', profile.id)
+      .is('read_at', null);
+    throwOnError(error);
+  }
+
+  async markAllNotificationsRead(): Promise<void> {
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const { error } = await client
+      .from('student_notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('student_id', profile.id)
+      .is('read_at', null);
+    throwOnError(error);
+  }
+
+  async getNotificationPreferences(): Promise<StudentNotificationPreferences> {
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const { data, error } = await client
+      .from('student_notification_preferences')
+      .select('*')
+      .eq('user_id', profile.id)
+      .maybeSingle();
+    throwOnError(error);
+    if (!data) return defaultNotificationPreferences;
+    return {
+      liveClassEnabled: data.live_class_enabled,
+      assessmentUpcomingEnabled: data.assessment_upcoming_enabled,
+      assignmentDeadlineEnabled: data.assignment_deadline_enabled,
+      assessmentResultsEnabled: data.assessment_results_enabled,
+      assignmentEvaluationEnabled: data.assignment_evaluation_enabled,
+      instructorAnnouncementsEnabled: data.instructor_announcements_enabled,
+      classReminderHours: data.class_reminder_hours,
+      assessmentReminderHours: data.assessment_reminder_hours,
+      assignmentReminderHours: data.assignment_reminder_hours,
+      emailNotificationsEnabled: data.email_notifications_enabled ?? false,
+      emailClassAlertsEnabled: data.email_class_alerts_enabled ?? true,
+      emailAssessmentAlertsEnabled: data.email_assessment_alerts_enabled ?? true,
+      emailAssignmentAlertsEnabled: data.email_assignment_alerts_enabled ?? true,
+      emailResultsEnabled: data.email_results_enabled ?? true,
+      emailAnnouncementsEnabled: data.email_announcements_enabled ?? true,
+    };
+  }
+
+  async updateNotificationPreferences(preferences: StudentNotificationPreferences): Promise<void> {
+    const reminderHours = [
+      preferences.classReminderHours,
+      preferences.assessmentReminderHours,
+      preferences.assignmentReminderHours,
+    ];
+    if (reminderHours.some((hours) => !Number.isInteger(hours) || hours < 1 || hours > 168)) {
+      throw new Error('Reminder intervals must be whole numbers between 1 and 168 hours.');
+    }
+
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const { error } = await client.from('student_notification_preferences').upsert(
+      {
+        user_id: profile.id,
+        live_class_enabled: preferences.liveClassEnabled,
+        assessment_upcoming_enabled: preferences.assessmentUpcomingEnabled,
+        assignment_deadline_enabled: preferences.assignmentDeadlineEnabled,
+        assessment_results_enabled: preferences.assessmentResultsEnabled,
+        assignment_evaluation_enabled: preferences.assignmentEvaluationEnabled,
+        instructor_announcements_enabled: preferences.instructorAnnouncementsEnabled,
+        class_reminder_hours: preferences.classReminderHours,
+        assessment_reminder_hours: preferences.assessmentReminderHours,
+        assignment_reminder_hours: preferences.assignmentReminderHours,
+        email_notifications_enabled: preferences.emailNotificationsEnabled,
+        email_class_alerts_enabled: preferences.emailClassAlertsEnabled,
+        email_assessment_alerts_enabled: preferences.emailAssessmentAlertsEnabled,
+        email_assignment_alerts_enabled: preferences.emailAssignmentAlertsEnabled,
+        email_results_enabled: preferences.emailResultsEnabled,
+        email_announcements_enabled: preferences.emailAnnouncementsEnabled,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+    throwOnError(error);
   }
 
   async getPreferences(): Promise<StudentPreferences> {
