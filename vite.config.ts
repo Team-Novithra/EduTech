@@ -4,11 +4,17 @@ import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'SUPABASE_PUBLISHABLE_KEY');
+  const env = loadEnv(mode, process.cwd(), ['SUPABASE_PUBLISHABLE_KEY', 'VITE_']);
+  const resolvedPublishableKey =
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    '';
 
   return {
     define: {
-      'import.meta.env.SUPABASE_PUBLISHABLE_KEY': JSON.stringify(env.SUPABASE_PUBLISHABLE_KEY),
+      'import.meta.env.SUPABASE_PUBLISHABLE_KEY': JSON.stringify(resolvedPublishableKey),
     },
     plugins: [react(), tailwindcss()],
     resolve: {

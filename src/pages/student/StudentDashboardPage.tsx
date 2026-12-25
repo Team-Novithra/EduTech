@@ -11,7 +11,10 @@ import {
   ChevronRight,
   TrendingUp,
   Sparkles,
+  KeyRound,
+  UserPlus,
 } from 'lucide-react';
+import { Input } from '@/components/ui/Input';
 import {
   AreaChart,
   Area,
@@ -45,37 +48,68 @@ export const StudentDashboardPage: React.FC = () => {
   const [summary, setSummary] = useState<StudentSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [showJoinBox, setShowJoinBox] = useState(false);
+  const [batchCodeInput, setBatchCodeInput] = useState('');
+  const [joiningBatch, setJoiningBatch] = useState(false);
+  const [joinFeedback, setJoinFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const { theme } = useThemeStore();
   const isDark = theme === 'dark';
 
+  const loadDashboard = async (isActiveCheck = () => true) => {
+    try {
+      const [student, as, ag, studentSubmissions] = await Promise.all([
+        studentService.getProfile(),
+        studentService.getAssessments(),
+        studentService.getAssignments(),
+        studentService.getSubmissions(),
+      ]);
+      const stats = await studentService.getSummary(studentSubmissions);
+      if (!isActiveCheck()) return;
+      setProfile(student);
+      setAssessments(as);
+      setAssignments(ag);
+      setSubmissions(studentSubmissions);
+      setSummary(stats);
+    } catch (loadError) {
+      if (isActiveCheck()) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load your dashboard.');
+      }
+    } finally {
+      if (isActiveCheck()) setIsLoading(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
-    async function load() {
-      try {
-        const [student, as, ag, studentSubmissions] = await Promise.all([
-          studentService.getProfile(),
-          studentService.getAssessments(),
-          studentService.getAssignments(),
-          studentService.getSubmissions(),
-        ]);
-        const stats = await studentService.getSummary(studentSubmissions);
-        if (!active) return;
-        setProfile(student);
-        setAssessments(as);
-        setAssignments(ag);
-        setSubmissions(studentSubmissions);
-        setSummary(stats);
-      } catch (loadError) {
-        if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load your dashboard.');
-      } finally {
-        if (active) setIsLoading(false);
-      }
-    }
-    load();
+    void loadDashboard(() => active);
     return () => {
       active = false;
     };
   }, []);
+
+  const handleJoinBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!batchCodeInput.trim()) return;
+    setJoiningBatch(true);
+    setJoinFeedback(null);
+    try {
+      const joined = await studentService.joinBatchByCode(batchCodeInput);
+      setBatchCodeInput('');
+      setShowJoinBox(false);
+      setJoinFeedback({
+        type: 'success',
+        message: `Joined ${joined.batchName} (${joined.batchCode}). Your assessments are now synced.`,
+      });
+      await loadDashboard();
+    } catch (err) {
+      setJoinFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to join batch.',
+      });
+    } finally {
+      setJoiningBatch(false);
+    }
+  };
 
   const progressData: StudentActivityDay[] = summary?.activity || [];
   const weekProblems = progressData.reduce((total, day) => total + day.problems, 0);
@@ -106,7 +140,18 @@ export const StudentDashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setShowJoinBox((prev) => !prev);
+              setJoinFeedback(null);
+            }}
+          >
+            <KeyRound className="w-4 h-4 mr-1.5" />
+            Join Batch
+          </Button>
           {availableAssessment && (
             <Link to={`/student/assessments/${availableAssessment.id}/question/${availableAssessment.questionIds[0]}`}>
               <Button variant="primary" size="lg" className="shadow-none">
@@ -117,6 +162,57 @@ export const StudentDashboardPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {joinFeedback && (
+        <div
+          role={joinFeedback.type === 'error' ? 'alert' : 'status'}
+          className={`rounded-xl border p-3.5 text-xs flex items-center justify-between gap-3 ${
+            joinFeedback.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/25 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          <span>{joinFeedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setJoinFeedback(null)}
+            className="text-[11px] font-semibold underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {((profile && profile.batchIds.length === 0) || showJoinBox) && (
+        <Card className="p-5">
+          <form onSubmit={handleJoinBatch} className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div className="flex-1 space-y-1">
+              <div className="flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-emerald-500" />
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  {profile && profile.batchIds.length === 0
+                    ? 'Join Your First Batch to See Assessments'
+                    : 'Join Another Batch with Code'}
+                </h3>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Ask your instructor for the batch code (for example <span className="font-mono font-semibold">LIVE-26A</span>) and enter it below.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 sm:w-80">
+              <Input
+                placeholder="Enter batch code (e.g. LIVE-26A)"
+                value={batchCodeInput}
+                onChange={(e) => setBatchCodeInput(e.target.value.toUpperCase())}
+                required
+              />
+              <Button type="submit" variant="primary" size="sm" isLoading={joiningBatch} className="shrink-0">
+                Join
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
 
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4 items-stretch">

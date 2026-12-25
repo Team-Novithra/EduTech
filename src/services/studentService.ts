@@ -823,6 +823,31 @@ class StudentService {
         : null,
     };
   }
+
+  async joinBatchByCode(batchCode: string): Promise<{ batchId: string; batchName: string; batchCode: string }> {
+    const client = requireSupabase();
+    const cleanCode = batchCode.trim().toUpperCase();
+    if (!cleanCode) throw new Error('Enter a batch code.');
+
+    const { data, error } = await client.rpc('student_join_batch_by_code', {
+      p_batch_code: cleanCode,
+    });
+    throwOnError(error);
+
+    const row = (Array.isArray(data) ? data[0] : data) as
+      | { batch_id: string; batch_name: string; batch_code: string }
+      | undefined;
+    if (!row?.batch_id) throw new Error('Unable to join batch.');
+
+    this.profilePromise = null;
+    this.profileAuthId = null;
+
+    return {
+      batchId: row.batch_id,
+      batchName: row.batch_name,
+      batchCode: row.batch_code,
+    };
+  }
 }
 
 export const studentService = new StudentService();

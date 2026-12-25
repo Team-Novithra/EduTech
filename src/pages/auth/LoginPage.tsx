@@ -11,6 +11,7 @@ import {
   Mail,
   Sun,
   Moon,
+  User as UserIcon,
 } from 'lucide-react';
 import { useAuthStore, MOCK_USERS, ALL_DEMO_ACCOUNTS } from '@/stores/useAuthStore';
 import { useThemeStore } from '@/stores/useThemeStore';
@@ -19,15 +20,39 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { supabase } from '@/lib/supabase';
 
+function mapProfileRowToUser(profile: Record<string, any>): User {
+  return {
+    id: profile.id,
+    name: profile.name,
+    email: profile.email,
+    role: profile.role,
+    avatar: profile.avatar || '',
+    universityId: profile.university_id || undefined,
+    universityName: profile.university_name || undefined,
+    collegeId: profile.college_id || undefined,
+    collegeName: profile.college_name || undefined,
+    collegeCode: profile.college_code || undefined,
+    departmentId: profile.department_id || undefined,
+    departmentName: profile.department_name || undefined,
+    status: profile.status,
+    joinedDate: profile.joined_date,
+    phone: profile.phone || undefined,
+    bio: profile.bio || undefined,
+  };
+}
+
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const { login, setAuthenticatedUser } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<UserRole>('STUDENT');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const routeForUser = (role: UserRole) => {
     if (role === 'UNIVERSITY_ADMIN') return '/university/dashboard';
@@ -38,13 +63,63 @@ export const LoginPage: React.FC = () => {
     return '/student/dashboard';
   };
 
+  const fetchProfileWithRetry = async (authUserId: string) => {
+    if (!supabase) return null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { data, error: profileError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('auth_user_id', authUserId)
+        .maybeSingle();
+      if (data) return { profile: data, error: null };
+      if (profileError && attempt === 1) return { profile: null, error: profileError };
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return { profile: null, error: null };
+  };
+
   const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setIsLoading(true);
     setError(null);
+    setNotice(null);
     try {
       if (!supabase) {
         throw new Error('Supabase is not configured. Set the required VITE_SUPABASE environment variables.');
+      }
+
+      if (authMode === 'signup') {
+        if (!fullName.trim()) {
+          throw new Error('Enter your full name to create an account.');
+        }
+        if (password.length < 6) {
+          throw new Error('Password must be at least 6 characters.');
+        }
+
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            data: { full_name: fullName.trim() },
+          },
+        });
+        if (signUpError) throw signUpError;
+
+        if (!data.session || !data.user) {
+          setAuthMode('signin');
+          setPassword('');
+          setNotice('Account created! Confirm your email if required, then sign in with your password.');
+          return;
+        }
+
+        const res = await fetchProfileWithRetry(data.user.id);
+        if (!res?.profile) {
+          throw new Error(res?.error?.message || 'Account created, please sign in again.');
+        }
+        const user = mapProfileRowToUser(res.profile);
+        setAuthenticatedUser(user, data.session.access_token);
+        navigate(routeForUser(user.role));
+        return;
       }
 
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
@@ -54,36 +129,15 @@ export const LoginPage: React.FC = () => {
       if (signInError) throw signInError;
       if (!data.user || !data.session) throw new Error('Supabase did not return an authenticated session.');
 
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('auth_user_id', data.user.id)
-        .single();
-      if (profileError || !profile) {
+      const res = await fetchProfileWithRetry(data.user.id);
+      if (res?.error || !res?.profile) {
         await supabase.auth.signOut();
         throw new Error(
-          profileError?.message || 'No profile is linked to this Supabase account yet.'
+          res?.error?.message || 'No profile is linked to this Supabase account yet.'
         );
       }
 
-      const user: User = {
-        id: profile.id,
-        name: profile.name,
-        email: profile.email,
-        role: profile.role,
-        avatar: profile.avatar || '',
-        universityId: profile.university_id || undefined,
-        universityName: profile.university_name || undefined,
-        collegeId: profile.college_id || undefined,
-        collegeName: profile.college_name || undefined,
-        collegeCode: profile.college_code || undefined,
-        departmentId: profile.department_id || undefined,
-        departmentName: profile.department_name || undefined,
-        status: profile.status,
-        joinedDate: profile.joined_date,
-        phone: profile.phone || undefined,
-        bio: profile.bio || undefined,
-      };
+      const user = mapProfileRowToUser(res.profile);
       setAuthenticatedUser(user, data.session.access_token);
       navigate(routeForUser(user.role));
     } catch (loginError) {
@@ -203,8 +257,59 @@ export const LoginPage: React.FC = () => {
             </div>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4 pt-2 border-t border-[var(--border-default)]">
+          <form onSubmit={handleLogin} className="space-y-4 pt-3 border-t border-[var(--border-default)]">
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--bg-surface-secondary)] border border-[var(--border-default)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signin');
+                  setError(null);
+                  setNotice(null);
+                }}
+                className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  authMode === 'signin'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  setError(null);
+                  setNotice(null);
+                }}
+                className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  authMode === 'signup'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Create Student Account
+              </button>
+            </div>
+
             {error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+            {notice && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-2.5">
+                {notice}
+              </p>
+            )}
+
+            {authMode === 'signup' && (
+              <Input
+                label="Full name"
+                type="text"
+                placeholder="Your full name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                icon={<UserIcon className="w-4 h-4 text-[var(--text-muted)]" />}
+                required
+              />
+            )}
+
             <Input
               label="Email address"
               type="email"
@@ -223,22 +328,24 @@ export const LoginPage: React.FC = () => {
               required
             />
 
-            <div className="flex items-center justify-between text-xs">
-              <label className="flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  defaultChecked
-                  className="rounded bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-primary)] focus:ring-0 cursor-pointer"
-                />
-                Remember session
-              </label>
-              <Link
-                to="/forgot-password"
-                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
-              >
-                Forgot password?
-              </Link>
-            </div>
+            {authMode === 'signin' && (
+              <div className="flex items-center justify-between text-xs">
+                <label className="flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    defaultChecked
+                    className="rounded bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-primary)] focus:ring-0 cursor-pointer"
+                  />
+                  Remember session
+                </label>
+                <Link
+                  to="/forgot-password"
+                  className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+            )}
 
             <Button
               type="submit"
@@ -247,7 +354,7 @@ export const LoginPage: React.FC = () => {
               isLoading={isLoading}
               className="w-full mt-2"
             >
-              Sign In to Portal
+              {authMode === 'signup' ? 'Create Student Account' : 'Sign In to Portal'}
               <ArrowRight className="w-4 h-4 ml-1.5" />
             </Button>
           </form>

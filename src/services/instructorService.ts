@@ -1867,6 +1867,109 @@ class InstructorService {
 
     await this.logAudit(instructor, 'UPDATE_PREFERENCES', 'instructor_preferences', instructor.id);
   }
+
+  // ---------------------------------------------------------------------------
+  // Module 15: Self-Service Batch Creation & Student Enrollment
+  // ---------------------------------------------------------------------------
+  async createInstructorBatch(
+    instructor: User,
+    payload: {
+      name: string;
+      code: string;
+      programTrack?: string;
+      academicTerm?: string;
+      schedule?: string;
+      maxCapacity?: number;
+      description?: string;
+    }
+  ): Promise<{ id: string; name: string; code: string }> {
+    const cleanName = payload.name.trim();
+    const cleanCode = payload.code.trim().toUpperCase();
+    if (!cleanName || !cleanCode) {
+      throw new Error('Batch name and code are required.');
+    }
+
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { data, error } = await supabase.rpc('instructor_create_batch', {
+        p_name: cleanName,
+        p_code: cleanCode,
+        p_program_track: payload.programTrack?.trim() || 'Full-Stack & DSA',
+        p_academic_term: payload.academicTerm?.trim() || '2026',
+        p_schedule: payload.schedule?.trim() || 'Mon / Wed / Fri',
+        p_max_capacity: payload.maxCapacity ?? 60,
+        p_description: payload.description?.trim() || '',
+      });
+      if (error) throw new Error(error.message);
+      const createdRow = Array.isArray(data) ? data[0] : data;
+      if (!createdRow?.id) throw new Error('Supabase did not return the created batch.');
+      await this.logAudit(instructor, 'CREATE_BATCH', 'batch', createdRow.id, {
+        code: createdRow.code,
+      });
+      return { id: createdRow.id, name: createdRow.name, code: createdRow.code };
+    }
+
+    const created = await batchService.createBatch({
+      name: cleanName,
+      code: cleanCode,
+      programTrack: payload.programTrack?.trim() || 'Full-Stack & DSA',
+      academicTerm: payload.academicTerm?.trim() || '2026',
+      instructorId: instructor.id,
+      instructorName: instructor.name,
+      instructorEmail: instructor.email,
+      schedule: payload.schedule?.trim() || 'Mon / Wed / Fri',
+      maxCapacity: payload.maxCapacity ?? 60,
+      description: payload.description?.trim() || '',
+      status: 'ACTIVE',
+    });
+    return { id: created.id, name: created.name, code: created.code };
+  }
+
+  async enrollStudentInBatchByEmail(
+    instructor: User,
+    batchId: string,
+    studentEmail: string
+  ): Promise<{ studentId: string; studentName: string; studentEmail: string; batchId: string }> {
+    const cleanEmail = studentEmail.trim().toLowerCase();
+    if (!cleanEmail) {
+      throw new Error('Enter a student email address.');
+    }
+
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { data, error } = await supabase.rpc('instructor_enroll_student_by_email', {
+        p_batch_id: batchId,
+        p_student_email: cleanEmail,
+      });
+      if (error) throw new Error(error.message);
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row?.student_id) throw new Error('Enrollment did not return a student record.');
+      await this.logAudit(instructor, 'ENROLL_STUDENT', 'batch_enrollment', batchId, {
+        studentId: row.student_id,
+        studentEmail: row.student_email,
+      });
+      return {
+        studentId: row.student_id,
+        studentName: row.student_name,
+        studentEmail: row.student_email,
+        batchId: row.batch_id,
+      };
+    }
+
+    const students = await userService.getStudents();
+    const match = students.find((s) => s.email.toLowerCase() === cleanEmail);
+    if (!match) {
+      throw new Error('Student not found in local demo users. Sign in with Supabase to enroll real students.');
+    }
+    const existing = match.batchIds || [];
+    if (!existing.includes(batchId)) {
+      await userService.updateStudent(match.id, { batchIds: [...existing, batchId] });
+    }
+    return {
+      studentId: match.id,
+      studentName: match.name,
+      studentEmail: match.email,
+      batchId,
+    };
+  }
 }
 
 export const instructorService = new InstructorService();
