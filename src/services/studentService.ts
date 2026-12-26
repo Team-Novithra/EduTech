@@ -87,6 +87,21 @@ export interface StudentAssignment extends Omit<Assignment, 'submissionsCount' |
   studentSubmission?: StudentWork;
 }
 
+export interface StudentClassSession {
+  id: string;
+  batchId: string;
+  batchName: string;
+  title: string;
+  topic: string;
+  description: string;
+  scheduledDate: string;
+  scheduledTime: string;
+  durationMinutes: number;
+  status: 'SCHEDULED' | 'LIVE' | 'COMPLETED' | 'CANCELLED';
+  meetUrl?: string;
+  recordingUrl?: string;
+}
+
 export type StudentNotificationType =
   | 'live_class'
   | 'assessment_upcoming'
@@ -1117,6 +1132,39 @@ class StudentService {
       batchName: row.batch_name,
       batchCode: row.batch_code,
     };
+  }
+
+  async getClassSessions(): Promise<StudentClassSession[]> {
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    if (!profile.batchIds.length) return [];
+
+    const { data: rows, error } = await client
+      .from('class_sessions')
+      .select('*, batches(name)')
+      .in('batch_id', profile.batchIds)
+      .neq('status', 'CANCELLED')
+      .order('scheduled_date', { ascending: true })
+      .order('scheduled_time', { ascending: true });
+    throwOnError(error);
+
+    return (rows || []).map((row: Record<string, any>) => {
+      const batch = row.batches as { name?: string } | null;
+      return {
+        id: row.id,
+        batchId: row.batch_id,
+        batchName: batch?.name || '',
+        title: row.title,
+        topic: row.topic || '',
+        description: row.description || '',
+        scheduledDate: row.scheduled_date,
+        scheduledTime: row.scheduled_time,
+        durationMinutes: row.duration_minutes ?? 60,
+        status: row.status,
+        meetUrl: row.meet_url || undefined,
+        recordingUrl: row.recording_url || undefined,
+      };
+    });
   }
 }
 

@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CalendarDays,
+  Clock,
   Code2,
   CheckCircle2,
+  ExternalLink,
   Flame,
   Award,
   ArrowUpRight,
@@ -13,6 +15,7 @@ import {
   Sparkles,
   KeyRound,
   UserPlus,
+  Video,
 } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import {
@@ -32,6 +35,7 @@ import { studentService } from '@/services/studentService';
 import type {
   StudentActivityDay,
   StudentAssignment,
+  StudentClassSession,
   StudentProfile,
   StudentAssessment,
   StudentSubmission,
@@ -43,6 +47,7 @@ import { formatDate } from '@/lib/utils';
 export const StudentDashboardPage: React.FC = () => {
   const [assessments, setAssessments] = useState<StudentAssessment[]>([]);
   const [assignments, setAssignments] = useState<StudentAssignment[]>([]);
+  const [classSessions, setClassSessions] = useState<StudentClassSession[]>([]);
   const [submissions, setSubmissions] = useState<StudentSubmission[]>([]);
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [summary, setSummary] = useState<StudentSummary | null>(null);
@@ -57,17 +62,19 @@ export const StudentDashboardPage: React.FC = () => {
 
   const loadDashboard = async (isActiveCheck = () => true) => {
     try {
-      const [student, as, ag, studentSubmissions] = await Promise.all([
+      const [student, as, ag, studentSubmissions, classes] = await Promise.all([
         studentService.getProfile(),
         studentService.getAssessments(),
         studentService.getAssignments(),
         studentService.getSubmissions(),
+        studentService.getClassSessions(),
       ]);
       const stats = await studentService.getSummary(studentSubmissions);
       if (!isActiveCheck()) return;
       setProfile(student);
       setAssessments(as);
       setAssignments(ag);
+      setClassSessions(classes);
       setSubmissions(studentSubmissions);
       setSummary(stats);
     } catch (loadError) {
@@ -457,6 +464,87 @@ export const StudentDashboardPage: React.FC = () => {
           </div>
         </Card>
       </div>
+
+      {/* Scheduled & Live Classes */}
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Class Schedule</CardTitle>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Live and upcoming classes scheduled by your instructors
+            </p>
+          </div>
+          <Badge variant="outline" size="sm">
+            <Video className="w-3 h-3 mr-1 text-emerald-500" />
+            {classSessions.length} Session{classSessions.length === 1 ? '' : 's'}
+          </Badge>
+        </CardHeader>
+
+        {classSessions.length === 0 ? (
+          <p className="text-xs text-[var(--text-muted)]">
+            {!isLoading ? 'No classes scheduled for your batches yet.' : 'Loading scheduled classes...'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {classSessions.map((cls) => (
+              <div
+                key={cls.id}
+                className="p-3.5 bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-xl space-y-2.5 flex flex-col justify-between"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge
+                      variant={
+                        cls.status === 'LIVE'
+                          ? 'success'
+                          : cls.status === 'SCHEDULED'
+                          ? 'primary'
+                          : 'default'
+                      }
+                      size="sm"
+                    >
+                      {cls.status}
+                    </Badge>
+                    {cls.batchName && (
+                      <span className="text-[10px] font-mono text-[var(--text-muted)] truncate">
+                        {cls.batchName}
+                      </span>
+                    )}
+                  </div>
+                  <h4 className="font-semibold text-xs text-[var(--text-primary)]">{cls.title}</h4>
+                  {cls.topic && (
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate">{cls.topic}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-muted)] pt-1">
+                    <span className="flex items-center gap-1">
+                      <CalendarDays className="w-3 h-3" />
+                      {formatDate(cls.scheduledDate)}
+                    </span>
+                    <span className="flex items-center gap-1 font-mono">
+                      <Clock className="w-3 h-3" />
+                      {cls.scheduledTime} ({cls.durationMinutes}m)
+                    </span>
+                  </div>
+                </div>
+
+                {(cls.meetUrl || cls.recordingUrl) && (
+                  <a
+                    href={cls.status === 'COMPLETED' && cls.recordingUrl ? cls.recordingUrl : cls.meetUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block pt-1"
+                  >
+                    <Button variant={cls.status === 'LIVE' ? 'primary' : 'outline'} size="sm" className="w-full">
+                      {cls.status === 'COMPLETED' && cls.recordingUrl ? 'Watch Recording' : 'Join Class'}
+                      <ExternalLink className="w-3 h-3 ml-1.5" />
+                    </Button>
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
     </div>
   );
 };
