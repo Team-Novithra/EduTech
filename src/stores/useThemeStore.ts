@@ -1,49 +1,62 @@
 import { create } from 'zustand';
 
+export type ThemePreference = 'system' | 'dark' | 'light';
+export type ResolvedTheme = Exclude<ThemePreference, 'system'>;
+
 interface ThemeState {
-  theme: 'dark' | 'light';
+  theme: ResolvedTheme;
+  preference: ThemePreference;
   toggleTheme: () => void;
-  setTheme: (theme: 'dark' | 'light') => void;
+  setTheme: (preference: ThemePreference) => void;
 }
 
-export const useThemeStore = create<ThemeState>((set) => {
-  // Read initial from localStorage or default to dark (developer preference)
-  const saved = typeof window !== 'undefined' ? localStorage.getItem('codepulse_theme') : null;
-  const initialTheme: 'dark' | 'light' = saved === 'light' ? 'light' : 'dark';
+const THEME_STORAGE_KEY = 'codepulse_theme';
+const SYSTEM_THEME_QUERY = '(prefers-color-scheme: dark)';
 
-  if (typeof document !== 'undefined') {
-    if (initialTheme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
+function getSystemTheme(): ResolvedTheme {
+  return typeof window !== 'undefined' && window.matchMedia(SYSTEM_THEME_QUERY).matches
+    ? 'dark'
+    : 'light';
+}
+
+function resolveTheme(preference: ThemePreference): ResolvedTheme {
+  return preference === 'system' ? getSystemTheme() : preference;
+}
+
+function applyTheme(theme: ResolvedTheme): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.classList.toggle('dark', theme === 'dark');
+}
+
+function getInitialPreference(): ThemePreference {
+  if (typeof window === 'undefined') return 'dark';
+  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+  return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'dark';
+}
+
+const initialPreference = getInitialPreference();
+const initialTheme = resolveTheme(initialPreference);
+applyTheme(initialTheme);
+
+export const useThemeStore = create<ThemeState>((set, get) => ({
+  theme: initialTheme,
+  preference: initialPreference,
+  toggleTheme: () => get().setTheme(get().theme === 'dark' ? 'light' : 'dark'),
+  setTheme: (preference) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(THEME_STORAGE_KEY, preference);
     }
-  }
+    const theme = resolveTheme(preference);
+    applyTheme(theme);
+    set({ preference, theme });
+  },
+}));
 
-  return {
-    theme: initialTheme,
-    toggleTheme: () =>
-      set((state) => {
-        const next = state.theme === 'dark' ? 'light' : 'dark';
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('codepulse_theme', next);
-          if (next === 'dark') {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
-        }
-        return { theme: next };
-      }),
-    setTheme: (theme) => {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('codepulse_theme', theme);
-        if (theme === 'dark') {
-          document.documentElement.classList.add('dark');
-        } else {
-          document.documentElement.classList.remove('dark');
-        }
-      }
-      set({ theme });
-    },
-  };
-});
+if (typeof window !== 'undefined') {
+  window.matchMedia(SYSTEM_THEME_QUERY).addEventListener('change', (event) => {
+    if (useThemeStore.getState().preference !== 'system') return;
+    const theme: ResolvedTheme = event.matches ? 'dark' : 'light';
+    applyTheme(theme);
+    useThemeStore.setState({ theme });
+  });
+}

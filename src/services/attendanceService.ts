@@ -23,6 +23,40 @@ class AttendanceService {
     return this.classes.find((c) => c.id === id);
   }
 
+  async createClass(data: Partial<ClassSession>): Promise<ClassSession> {
+    const newSession: ClassSession = {
+      id: data.id || `cls_${Date.now()}`,
+      batchId: data.batchId || '',
+      batchName: data.batchName || '',
+      title: data.title || 'Scheduled Session',
+      instructorName: data.instructorName || '',
+      date: data.date || new Date().toISOString().split('T')[0],
+      time: data.time || '10:00 AM',
+      durationMinutes: data.durationMinutes || 60,
+      status: data.status || 'SCHEDULED',
+      meetUrl: data.meetUrl,
+      recordingUrl: data.recordingUrl,
+      description: data.description,
+      attendanceCount: data.attendanceCount ?? 0,
+      totalStudents: data.totalStudents ?? 0,
+    };
+    this.classes.unshift(newSession);
+    return newSession;
+  }
+
+  async updateClass(id: string, updates: Partial<ClassSession>): Promise<ClassSession> {
+    const idx = this.classes.findIndex((c) => c.id === id);
+    if (idx === -1) throw new Error('Class session not found');
+    this.classes[idx] = { ...this.classes[idx], ...updates };
+    return this.classes[idx];
+  }
+
+  async deleteClass(id: string): Promise<boolean> {
+    const before = this.classes.length;
+    this.classes = this.classes.filter((c) => c.id !== id);
+    return this.classes.length < before;
+  }
+
   async getAttendanceForClass(classId: string): Promise<AttendanceRecord[]> {
     await new Promise((r) => setTimeout(r, 90));
     const existing = this.records.filter((r) => r.classId === classId);
@@ -56,6 +90,19 @@ class AttendanceService {
   async getStudentAttendance(studentId: string): Promise<AttendanceRecord[]> {
     await new Promise((r) => setTimeout(r, 80));
     return this.records.filter((r) => r.studentId === studentId);
+  }
+
+  async upsertRecords(entries: AttendanceRecord[]): Promise<void> {
+    entries.forEach((entry) => {
+      const idx = this.records.findIndex(
+        (r) => r.classId === entry.classId && r.studentId === entry.studentId
+      );
+      if (idx >= 0) {
+        this.records[idx] = { ...this.records[idx], ...entry };
+      } else {
+        this.records.unshift(entry);
+      }
+    });
   }
 }
 

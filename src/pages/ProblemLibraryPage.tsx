@@ -4,8 +4,7 @@ import { ArrowRight, CheckCircle2, Code2, Plus, Search, Tag } from 'lucide-react
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { questionService } from '@/services/questionService';
-import { submissionService } from '@/services/submissionService';
-import { useAuthStore } from '@/stores/useAuthStore';
+import { studentService } from '@/services/studentService';
 import { Difficulty, Question } from '@/types';
 
 interface ProblemLibraryPageProps {
@@ -13,27 +12,45 @@ interface ProblemLibraryPageProps {
 }
 
 export const ProblemLibraryPage: React.FC<ProblemLibraryPageProps> = ({ role }) => {
-  const { user } = useAuthStore();
   const [questions, setQuestions] = useState<Question[]>([]);
   const [solvedIds, setSolvedIds] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [difficulty, setDifficulty] = useState<Difficulty | 'ALL'>('ALL');
   const [topic, setTopic] = useState('ALL');
 
   useEffect(() => {
-    questionService.getQuestions({ status: 'PUBLISHED' }).then(setQuestions);
-    submissionService
-      .getSubmissions(role === 'STUDENT' ? { studentId: user?.id } : undefined)
-      .then((submissions) => {
-        setSolvedIds(
-          new Set(
-            submissions
-              .filter((submission) => submission.status === 'ACCEPTED')
-              .map((submission) => submission.questionId)
-          )
-        );
-      });
-  }, [role, user?.id]);
+    let active = true;
+    async function load() {
+      try {
+        const publishedQuestions = role === 'STUDENT'
+          ? await studentService.getPublishedQuestions()
+          : await questionService.getQuestions({ status: 'PUBLISHED' });
+        if (!active) return;
+        setQuestions(publishedQuestions);
+        if (role === 'STUDENT') {
+          const submissions = await studentService.getSubmissions();
+          if (!active) return;
+          setSolvedIds(
+            new Set(
+              submissions
+                .filter((submission) => submission.status === 'ACCEPTED')
+                .map((submission) => submission.questionId)
+            )
+          );
+        }
+      } catch (loadError) {
+        if (active) {
+          setError(loadError instanceof Error ? loadError.message : 'Unable to load the problem library.');
+        }
+      }
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [role]);
 
   const topics = useMemo(
     () => ['ALL', ...Array.from(new Set(questions.map((question) => question.topic)))],
@@ -75,6 +92,7 @@ export const ProblemLibraryPage: React.FC<ProblemLibraryPageProps> = ({ role }) 
         )}
       </div>
 
+      {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
         <div className="relative flex-1 max-w-xl">
           <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-3" />

@@ -43,10 +43,18 @@ import { AdminNotificationsPage, AdminSettingsPage } from '@/pages/admin/AdminNo
 // Instructor Pages
 import {
   InstructorDashboardPage,
-  InstructorBatchesPage,
-  InstructorStudentsPage,
   InstructorQuestionsPage,
 } from '@/pages/instructor/InstructorDashboardPage';
+import { InstructorBatchesPage } from '@/pages/instructor/InstructorBatchesPage';
+import { InstructorStudentsPage } from '@/pages/instructor/InstructorStudentsPage';
+import { InstructorClassesPage } from '@/pages/instructor/InstructorClassesPage';
+import { InstructorChallengesPage } from '@/pages/instructor/InstructorChallengesPage';
+import { InstructorSubmissionsPage } from '@/pages/instructor/InstructorSubmissionsPage';
+import { InstructorEvaluationsPage } from '@/pages/instructor/InstructorEvaluationsPage';
+import { InstructorAnnouncementsPage } from '@/pages/instructor/InstructorAnnouncementsPage';
+import { InstructorPerformancePage } from '@/pages/instructor/InstructorPerformancePage';
+import { InstructorProfilePage } from '@/pages/instructor/InstructorProfilePage';
+import { InstructorSettingsPage } from '@/pages/instructor/InstructorSettingsPage';
 import { InstructorQuestionCreateEditPage } from '@/pages/instructor/InstructorQuestionCreateEditPage';
 import { InstructorAssessmentsPage } from '@/pages/instructor/InstructorAssessmentsPage';
 import { InstructorAssessmentBuilderPage } from '@/pages/instructor/InstructorAssessmentBuilderPage';
@@ -57,10 +65,8 @@ import {
 } from '@/pages/instructor/InstructorAssignmentsPage';
 import {
   InstructorLiveSessionsPage,
-  InstructorAnalyticsPage,
   InstructorReportsPage,
   InstructorNotificationsPage,
-  InstructorSettingsPage,
 } from '@/pages/instructor/InstructorLiveSessionsPage';
 import { InstructorLiveClassroomPage } from '@/pages/instructor/InstructorLiveClassroomPage';
 import { InstructorInterviewsPage } from '@/pages/instructor/InstructorInterviewsPage';
@@ -69,8 +75,7 @@ import { ProblemWorkspacePage } from '@/pages/ProblemWorkspacePage';
 import { LeaderboardPage } from '@/pages/LeaderboardPage';
 
 // Student Pages
-import { StudentDashboardPage, StudentClassesPage } from '@/pages/student/StudentDashboardPage';
-import { StudentLiveClassroomPage } from '@/pages/student/StudentLiveClassroomPage';
+import { StudentDashboardPage } from '@/pages/student/StudentDashboardPage';
 import {
   StudentAssessmentsPage,
   StudentSubmissionsPage,
@@ -192,10 +197,13 @@ export const AppRouter: React.FC = () => {
         >
           <Route index element={<Navigate to="/instructor/dashboard" replace />} />
           <Route path="dashboard" element={<InstructorDashboardPage />} />
+          <Route path="classes" element={<InstructorClassesPage />} />
           <Route path="batches" element={<InstructorBatchesPage />} />
           <Route path="students" element={<InstructorStudentsPage />} />
           <Route path="questions" element={<InstructorQuestionsPage />} />
           <Route path="questions/new" element={<InstructorQuestionCreateEditPage />} />
+          <Route path="questions/:id/edit" element={<InstructorQuestionCreateEditPage />} />
+          <Route path="challenges" element={<InstructorChallengesPage />} />
           <Route path="problem-library" element={<ProblemLibraryPage role="INSTRUCTOR" />} />
           <Route path="problem-library/:problemId" element={<ProblemWorkspacePage role="INSTRUCTOR" />} />
           <Route path="assessments" element={<InstructorAssessmentsPage />} />
@@ -208,10 +216,15 @@ export const AppRouter: React.FC = () => {
           <Route path="live-sessions" element={<InstructorLiveSessionsPage />} />
           <Route path="live-classroom" element={<InstructorLiveClassroomPage />} />
           <Route path="live-classroom/:id" element={<InstructorLiveClassroomPage />} />
-          <Route path="analytics" element={<InstructorAnalyticsPage />} />
+          <Route path="submissions" element={<InstructorSubmissionsPage />} />
+          <Route path="evaluations" element={<InstructorEvaluationsPage />} />
+          <Route path="announcements" element={<InstructorAnnouncementsPage />} />
+          <Route path="performance" element={<InstructorPerformancePage />} />
+          <Route path="analytics" element={<InstructorPerformancePage />} />
           <Route path="leaderboard" element={<LeaderboardPage />} />
           <Route path="reports" element={<InstructorReportsPage />} />
           <Route path="notifications" element={<InstructorNotificationsPage />} />
+          <Route path="profile" element={<InstructorProfilePage />} />
           <Route path="settings" element={<InstructorSettingsPage />} />
         </Route>
 
@@ -226,9 +239,6 @@ export const AppRouter: React.FC = () => {
         >
           <Route index element={<Navigate to="/student/dashboard" replace />} />
           <Route path="dashboard" element={<StudentDashboardPage />} />
-          <Route path="classes" element={<StudentClassesPage />} />
-          <Route path="live-class/:id" element={<StudentLiveClassroomPage />} />
-          <Route path="live-classroom/:id" element={<StudentLiveClassroomPage />} />
           <Route path="assessments" element={<StudentAssessmentsPage />} />
           <Route path="problem-library" element={<ProblemLibraryPage role="STUDENT" />} />
           <Route path="problem-library/:problemId" element={<ProblemWorkspacePage role="STUDENT" />} />

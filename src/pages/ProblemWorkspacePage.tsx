@@ -6,8 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { executionService, CodeExecutionResponse } from '@/services/executionService';
 import { questionService } from '@/services/questionService';
-import { submissionService } from '@/services/submissionService';
-import { useAuthStore } from '@/stores/useAuthStore';
+import { studentService } from '@/services/studentService';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { Question } from '@/types';
 
@@ -18,24 +17,47 @@ interface ProblemWorkspacePageProps {
 export const ProblemWorkspacePage: React.FC<ProblemWorkspacePageProps> = ({ role }) => {
   const { problemId } = useParams<{ problemId: string }>();
   const navigate = useNavigate();
-  const { user } = useAuthStore();
   const { theme } = useThemeStore();
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [language, setLanguage] = useState('typescript');
+  const [questionsLoaded, setQuestionsLoaded] = useState(false);
+  const [language, setLanguage] = useState('javascript');
   const [codeByLanguage, setCodeByLanguage] = useState<Record<string, string>>({});
   const [result, setResult] = useState<CodeExecutionResponse | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    questionService.getQuestions({ status: 'PUBLISHED' }).then(setQuestions);
-  }, []);
+    let active = true;
+    const loadQuestions = role === 'STUDENT'
+      ? studentService.getPublishedQuestions()
+      : questionService.getQuestions({ status: 'PUBLISHED' });
+
+    loadQuestions.then((publishedQuestions) => {
+      if (active) setQuestions(publishedQuestions);
+    }).catch((loadError: unknown) => {
+      if (active) {
+        setActionError(loadError instanceof Error ? loadError.message : 'Unable to load problems.');
+      }
+    }).finally(() => {
+      if (active) setQuestionsLoaded(true);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [role]);
 
   const problem = useMemo(
-    () => questions.find((item) => item.id === problemId || item.slug === problemId) || questions[0],
+    () => questions.find((item) => item.id === problemId || item.slug === problemId),
     [questions, problemId]
   );
   const problemIndex = problem ? questions.findIndex((item) => item.id === problem.id) : -1;
-  const languages = problem ? Object.keys(problem.starterCode) : [];
+  const languages = useMemo(
+    () => problem
+      ? Object.keys(problem.starterCode).filter((item) => role === 'STUDENT' || item !== 'typescript')
+      : [],
+    [problem, role]
+  );
   const activeCode =
     codeByLanguage[language] ??
     problem?.starterCode[language] ??
@@ -43,15 +65,24 @@ export const ProblemWorkspacePage: React.FC<ProblemWorkspacePageProps> = ({ role
 
   useEffect(() => {
     if (!problem) return;
-    if (!Object.prototype.hasOwnProperty.call(problem.starterCode, language)) {
-      setLanguage(Object.keys(problem.starterCode)[0] || 'typescript');
+    if (!languages.includes(language)) {
+      setLanguage(languages[0] || 'javascript');
     }
-  }, [problem, language]);
+  }, [problem, language, languages]);
 
   if (!problem) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-[var(--text-primary)]" />
+        {actionError ? (
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">{actionError}</p>
+        ) : questionsLoaded ? (
+          <div className="text-center">
+            <p className="text-sm text-[var(--text-secondary)]">Problem not found in the published library.</p>
+            <Link to={role === 'STUDENT' ? '/student/problem-library' : '/instructor/problem-library'} className="mt-2 inline-block text-sm underline">
+              Back to Problem Library
+            </Link>
+          </div>
+        ) : <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-[var(--text-primary)]" />}
       </div>
     );
   }
@@ -67,32 +98,57 @@ export const ProblemWorkspacePage: React.FC<ProblemWorkspacePageProps> = ({ role
   const runCode = async (submit: boolean) => {
     setIsRunning(true);
     setResult(null);
+    setActionError(null);
     try {
       const visibleTests = submit
         ? problem.testCases
         : problem.testCases.filter((testCase) => !testCase.isHidden);
-      const response = await executionService.executeWithTestCases(activeCode, language, visibleTests);
+      const response = await executionService.executeCode({
+        code: activeCode,
+        language,
+        questionId: problem.id,
+        testCases: visibleTests,
+      });
       setResult(response);
 
-      if (submit && role === 'STUDENT') {
-        await submissionService.createSubmission({
-          studentId: user?.id || 'usr_stud_01',
-          studentName: user?.name || 'Student',
-          studentEmail: user?.email || 'student@example.com',
-          questionId: problem.id,
-          questionTitle: problem.title,
-          language,
-          code: activeCode,
-          status: response.status,
-          score: Math.round((response.passedTests / Math.max(response.totalTests, 1)) * problem.points),
-          maxScore: problem.points,
-          totalTests: response.totalTests,
-          passedTests: response.passedTests,
-          executionTimeMs: response.executionTimeMs,
-          memoryUsedMb: response.memoryUsedMb,
-          testCaseResults: response.testCaseResults,
-        });
+      if (role === 'STUDENT') {
+        const score = Math.round(
+          (response.passedTests / Math.max(response.totalTests, 1)) * problem.points
+        );
+        if (submit) {
+          await studentService.createSubmission({
+            questionId: problem.id,
+            questionTitle: problem.title,
+            language,
+            code: activeCode,
+            status: response.status,
+            score,
+            maxScore: problem.points,
+            totalTests: response.totalTests,
+            passedTests: response.passedTests,
+            executionTimeMs: response.executionTimeMs,
+            memoryUsedMb: response.memoryUsedMb,
+            testCaseResults: response.testCaseResults,
+          });
+        } else {
+          await studentService.createExecutionLog({
+            questionId: problem.id,
+            language,
+            code: activeCode,
+            status: response.status,
+            score,
+            maxScore: problem.points,
+            totalTests: response.totalTests,
+            passedTests: response.passedTests,
+            executionTimeMs: response.executionTimeMs,
+            memoryUsedMb: response.memoryUsedMb,
+            testCaseResults: response.testCaseResults,
+            errorMessage: response.error || response.compilerMessage || response.runtimeError,
+          });
+        }
       }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to save this activity.');
     } finally {
       setIsRunning(false);
     }
@@ -219,6 +275,11 @@ export const ProblemWorkspacePage: React.FC<ProblemWorkspacePageProps> = ({ role
             />
           </div>
           <div className="h-[42%] min-h-[160px] border-t border-[var(--border-default)] p-3 overflow-y-auto">
+            {actionError && (
+              <p role="alert" className="mb-2 text-xs text-red-600 dark:text-red-400">
+                {actionError}
+              </p>
+            )}
             {isRunning && <p className="text-xs text-[var(--text-secondary)]">Running test cases...</p>}
             {!isRunning && !result && <p className="text-xs text-[var(--text-muted)]">Run code to inspect test results.</p>}
             {result && (

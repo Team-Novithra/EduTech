@@ -2,21 +2,22 @@ import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
+  Calendar,
   Layers,
   GraduationCap,
   HelpCircle,
   FileCode2,
   FileText,
-  UserCheck2,
+  Trophy,
   Video,
-  BarChart3,
+  Terminal,
+  ClipboardCheck,
+  Megaphone,
+  TrendingUp,
   FileSpreadsheet,
-  Bell,
+  User as UserIcon,
   Settings,
   X,
-  Briefcase,
-  Library,
-  Trophy,
 } from 'lucide-react';
 import { TopNavbar } from '@/components/common/RoleSwitcher';
 import { cn } from '@/lib/utils';
@@ -51,22 +52,30 @@ export const InstructorLayout: React.FC = () => {
 
   const getPageTitle = () => {
     const path = location.pathname;
-    if (path.includes('/instructor/dashboard')) return 'Instructor Command Center';
-    if (path.includes('/instructor/batches')) return 'Assigned Batches';
+    if (path.includes('/instructor/dashboard')) return 'Teaching Dashboard';
+    if (path.includes('/instructor/classes')) return 'My Classes & Schedule';
+    if (path.includes('/instructor/batches')) return 'My Batches';
     if (path.includes('/instructor/attendance')) return 'Class Attendance & Sessions';
-    if (path.includes('/instructor/students')) return 'Student Performance & Profiles';
+    if (path.includes('/instructor/students')) return 'My Students';
     if (path.includes('/instructor/questions/new')) return 'Create Coding Question';
     if (path.includes('/instructor/questions')) return 'Question Bank';
+    if (path.includes('/instructor/challenges')) return 'Coding Challenges';
     if (path.includes('/instructor/problem-library')) return 'Problem Library';
     if (path.includes('/instructor/assessments/new')) return 'Assessment Wizard';
     if (path.includes('/instructor/assessments')) return 'Assessments & Proctoring';
     if (path.includes('/instructor/assignments')) return 'Assignments & Homework';
+    if (path.includes('/instructor/submissions')) return 'Student Submissions';
+    if (path.includes('/instructor/evaluations')) return 'Evaluation & Grading';
     if (path.includes('/instructor/live-sessions')) return 'Live Coding Lab & Proctoring';
+    if (path.includes('/instructor/live-classroom')) return 'Live Classroom';
+    if (path.includes('/instructor/announcements')) return 'Announcements';
+    if (path.includes('/instructor/performance')) return 'Student Performance';
     if (path.includes('/instructor/analytics')) return 'Batch Performance Analytics';
     if (path.includes('/instructor/leaderboard')) return 'Student Leaderboard';
     if (path.includes('/instructor/reports')) return 'Instructor Reports';
     if (path.includes('/instructor/notifications')) return 'Instructor Notifications';
-    if (path.includes('/instructor/settings')) return 'Instructor Preferences';
+    if (path.includes('/instructor/profile')) return 'Instructor Profile';
+    if (path.includes('/instructor/settings')) return 'Instructor Settings';
     return 'Instructor Portal';
   };
 
@@ -122,7 +131,7 @@ export const InstructorLayout: React.FC = () => {
         {/* Links */}
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           <div className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] font-semibold px-2 mb-2">
-            Classroom & Teaching
+            Teaching Dashboard
           </div>
 
           <NavLink to="/instructor/dashboard" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
@@ -130,42 +139,24 @@ export const InstructorLayout: React.FC = () => {
             <span>Overview</span>
           </NavLink>
 
+          <NavLink to="/instructor/classes" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
+            <Calendar className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>My Classes</span>
+          </NavLink>
+
           <NavLink to="/instructor/batches" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
             <Layers className="w-4 h-4 text-[var(--text-muted)]" />
-            <span>Batches</span>
+            <span>My Batches</span>
           </NavLink>
 
           <NavLink to="/instructor/students" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
             <GraduationCap className="w-4 h-4 text-[var(--text-muted)]" />
-            <span>Students</span>
-          </NavLink>
-
-          <NavLink to="/instructor/attendance" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <UserCheck2 className="w-4 h-4 text-[var(--text-muted)]" />
-            <span>Attendance</span>
-          </NavLink>
-
-          <NavLink to="/instructor/live-sessions" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <Video className="w-4 h-4 text-[var(--text-muted)]" />
-            <div className="flex items-center justify-between flex-1">
-              <span>Live Coding Lab</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-            </div>
+            <span>My Students</span>
           </NavLink>
 
           <div className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] font-semibold px-2 pt-4 mb-2">
-            Assessments & Content
+            Academic Management
           </div>
-
-          <NavLink to="/instructor/questions" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <HelpCircle className="w-4 h-4 text-[var(--text-muted)]" />
-            <span>Question Bank</span>
-          </NavLink>
-
-          <NavLink to="/instructor/problem-library" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <Library className="w-4 h-4 text-[var(--text-muted)]" />
-            <span>Problem Library</span>
-          </NavLink>
 
           <NavLink to="/instructor/assessments" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
             <FileCode2 className="w-4 h-4 text-[var(--text-muted)]" />
@@ -177,28 +168,50 @@ export const InstructorLayout: React.FC = () => {
             <span>Assignments</span>
           </NavLink>
 
-          <NavLink to="/instructor/interviews" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <Briefcase className="w-4 h-4 text-[var(--text-muted)]" />
-            <div className="flex items-center justify-between flex-1">
-              <span>Interviews</span>
-              <span className="text-[10px] px-1.5 py-0.5 bg-[var(--bg-surface-secondary)] text-[var(--text-secondary)] border border-[var(--border-default)] rounded font-mono font-medium">
-                Batch
-              </span>
-            </div>
+          <NavLink to="/instructor/questions" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
+            <HelpCircle className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>Question Bank</span>
+          </NavLink>
+
+          <NavLink to="/instructor/challenges" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
+            <Trophy className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>Coding Challenges</span>
           </NavLink>
 
           <div className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] font-semibold px-2 pt-4 mb-2">
-            Insights & Settings
+            Classroom & Evaluation
           </div>
 
-          <NavLink to="/instructor/analytics" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <BarChart3 className="w-4 h-4 text-[var(--text-muted)]" />
-            <span>Analytics</span>
+          <NavLink to="/instructor/live-classroom" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
+            <Video className="w-4 h-4 text-[var(--text-muted)]" />
+            <div className="flex items-center justify-between flex-1">
+              <span>Live Classroom</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+            </div>
           </NavLink>
 
-          <NavLink to="/instructor/leaderboard" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <Trophy className="w-4 h-4 text-[var(--text-muted)]" />
-            <span>Leaderboard</span>
+          <NavLink to="/instructor/submissions" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
+            <Terminal className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>Student Submissions</span>
+          </NavLink>
+
+          <NavLink to="/instructor/evaluations" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
+            <ClipboardCheck className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>Evaluation & Grading</span>
+          </NavLink>
+
+          <div className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] font-semibold px-2 pt-4 mb-2">
+            Communication & Insights
+          </div>
+
+          <NavLink to="/instructor/announcements" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
+            <Megaphone className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>Announcements</span>
+          </NavLink>
+
+          <NavLink to="/instructor/performance" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
+            <TrendingUp className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>Student Performance</span>
           </NavLink>
 
           <NavLink to="/instructor/reports" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
@@ -206,9 +219,13 @@ export const InstructorLayout: React.FC = () => {
             <span>Reports</span>
           </NavLink>
 
-          <NavLink to="/instructor/notifications" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <Bell className="w-4 h-4 text-[var(--text-muted)]" />
-            <span>Notifications</span>
+          <div className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] font-semibold px-2 pt-4 mb-2">
+            Account
+          </div>
+
+          <NavLink to="/instructor/profile" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
+            <UserIcon className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>Profile</span>
           </NavLink>
 
           <NavLink to="/instructor/settings" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
@@ -234,7 +251,7 @@ export const InstructorLayout: React.FC = () => {
           onMenuToggle={() => setSidebarOpen(!sidebarOpen)}
           isSidebarOpen={sidebarOpen}
         />
-        <main className="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 md:p-8 w-full">
           <Outlet />
         </main>
       </div>

@@ -231,7 +231,7 @@ export const CoordinatorLayout: React.FC = () => {
           onMenuToggle={() => setSidebarOpen(!sidebarOpen)}
           isSidebarOpen={sidebarOpen}
         />
-        <main className="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 md:p-8 w-full">
           <Outlet />
         </main>
       </div>

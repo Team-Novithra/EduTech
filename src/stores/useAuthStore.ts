@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { User, UserRole } from '@/types';
+import { supabase } from '@/lib/supabase';
 
 export const ALL_DEMO_ACCOUNTS: User[] = [
   // Tier 1: University Admin
@@ -244,6 +245,7 @@ interface AuthState {
   switchAccount: (accountOrId: User | string) => User;
   clearNotification: () => void;
   updateUserProfile: (updates: Partial<User>) => void;
+  setAuthenticatedUser: (user: User, token?: string) => void;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => {
@@ -296,6 +298,11 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     logout: () => {
+      if (supabase) {
+        void supabase.auth.signOut().then(({ error }) => {
+          if (error) console.error('Supabase sign out failed:', error.message);
+        });
+      }
       if (typeof window !== 'undefined') {
         localStorage.removeItem('codepulse_active_user_id');
         localStorage.removeItem('codepulse_active_role');
@@ -358,6 +365,58 @@ export const useAuthStore = create<AuthState>((set, get) => {
         return { user: updated };
       });
     },
+    setAuthenticatedUser: (user, token) => {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('codepulse_active_user_id', user.id);
+        localStorage.setItem('codepulse_active_role', user.role);
+      }
+      set({
+        user,
+        isAuthenticated: true,
+        token: token || null,
+        notificationMessage: null,
+      });
+    },
   };
 });
+
+if (supabase) {
+  void supabase.auth.getSession().then(async ({ data, error }) => {
+    if (error) {
+      console.error('Unable to restore the Supabase session:', error.message);
+      return;
+    }
+    const authUser = data.session?.user;
+    if (!authUser) return;
+
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('auth_user_id', authUser.id)
+      .single();
+    if (profileError) {
+      console.error('Unable to load the signed-in profile:', profileError.message);
+      return;
+    }
+
+    useAuthStore.getState().setAuthenticatedUser({
+      id: profile.id,
+      name: profile.name,
+      email: profile.email,
+      role: profile.role,
+      avatar: profile.avatar || '',
+      universityId: profile.university_id || undefined,
+      universityName: profile.university_name || undefined,
+      collegeId: profile.college_id || undefined,
+      collegeName: profile.college_name || undefined,
+      collegeCode: profile.college_code || undefined,
+      departmentId: profile.department_id || undefined,
+      departmentName: profile.department_name || undefined,
+      status: profile.status,
+      joinedDate: profile.joined_date,
+      phone: profile.phone || undefined,
+      bio: profile.bio || undefined,
+    }, data.session?.access_token);
+  });
+}
 

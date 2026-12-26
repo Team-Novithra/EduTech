@@ -297,6 +297,26 @@ interface LiveClassState {
   clearWhiteboard: (classId: string) => void;
   updateNotes: (classId: string, notes: string) => void;
   toggleParticipantMedia: (classId: string, userId: string, type: 'cam' | 'mic') => void;
+  toggleRecording: (classId: string) => void;
+  applyExternalSync: (payload: { classId: string; code?: string; language?: string; instructorOutput?: string }) => void;
+}
+
+const liveSyncChannel =
+  typeof window !== 'undefined' && 'BroadcastChannel' in window
+    ? new BroadcastChannel('codepulse_live_room_sync')
+    : null;
+
+function broadcastRoomUpdate(payload: {
+  classId: string;
+  code?: string;
+  language?: string;
+  instructorOutput?: string;
+}) {
+  try {
+    liveSyncChannel?.postMessage(payload);
+  } catch {
+    // Ignore unsupported cross-tab broadcast errors
+  }
 }
 
 export const useLiveClassStore = create<LiveClassState>((set, get) => ({
@@ -364,6 +384,7 @@ export const useLiveClassStore = create<LiveClassState>((set, get) => ({
       polls: [],
       raisedHands: [],
       whiteboardStrokes: [],
+      recordingEnabled: newClassData.recordingEnabled ?? true,
       participants: [
         {
           id: newClassData.instructorId || 'usr_inst_01',
@@ -399,7 +420,10 @@ export const useLiveClassStore = create<LiveClassState>((set, get) => ({
           ? {
               ...c,
               status: 'ENDED',
-              recordingUrl: `https://cdn.codepulse.io/recordings/${classId}.mp4`,
+              recordingUrl:
+                c.recordingEnabled !== false
+                  ? `https://cdn.codepulse.io/recordings/${classId}.mp4`
+                  : undefined,
             }
           : c
       ),
@@ -452,12 +476,14 @@ export const useLiveClassStore = create<LiveClassState>((set, get) => ({
         c.id === classId ? { ...c, code, ...(language ? { language } : {}) } : c
       ),
     }));
+    broadcastRoomUpdate({ classId, code, ...(language ? { language } : {}) });
   },
 
   updateInstructorOutput: (classId: string, instructorOutput: string) => {
     set((state) => ({
       classes: state.classes.map((c) => (c.id === classId ? { ...c, instructorOutput } : c)),
     }));
+    broadcastRoomUpdate({ classId, instructorOutput });
   },
 
   sendChatMessage: (classId, { text, sender, isPinned }) => {
@@ -627,4 +653,35 @@ export const useLiveClassStore = create<LiveClassState>((set, get) => ({
       }),
     }));
   },
+
+  toggleRecording: (classId) => {
+    set((state) => ({
+      classes: state.classes.map((c) =>
+        c.id === classId ? { ...c, recordingEnabled: !(c.recordingEnabled ?? true) } : c
+      ),
+    }));
+  },
+
+  applyExternalSync: ({ classId, code, language, instructorOutput }) => {
+    set((state) => ({
+      classes: state.classes.map((c) =>
+        c.id === classId
+          ? {
+              ...c,
+              ...(code !== undefined ? { code } : {}),
+              ...(language !== undefined ? { language } : {}),
+              ...(instructorOutput !== undefined ? { instructorOutput } : {}),
+            }
+          : c
+      ),
+    }));
+  },
 }));
+
+if (liveSyncChannel) {
+  liveSyncChannel.onmessage = (event) => {
+    if (event?.data?.classId) {
+      useLiveClassStore.getState().applyExternalSync(event.data);
+    }
+  };
+}

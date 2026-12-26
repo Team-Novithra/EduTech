@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
-  GraduationCap,
   FileCode2,
   FileText,
   Clock3,
@@ -13,14 +12,65 @@ import {
   X,
   Flame,
   Library,
+  Sparkles,
   Trophy,
 } from 'lucide-react';
 import { TopNavbar } from '@/components/common/RoleSwitcher';
 import { cn } from '@/lib/utils';
+import { studentService } from '@/services/studentService';
+import type { StudentSummary } from '@/services/studentService';
+import { useAuthStore } from '@/stores/useAuthStore';
 
 export const StudentLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [studentSummary, setStudentSummary] = useState<StudentSummary | null>(null);
+  const [studentSummaryError, setStudentSummaryError] = useState<string | null>(null);
+  const [liveAssessmentCount, setLiveAssessmentCount] = useState<number | null>(null);
+  const [assessmentCountError, setAssessmentCountError] = useState<string | null>(null);
+  const user = useAuthStore((state) => state.user);
   const location = useLocation();
+
+  React.useEffect(() => {
+    let active = true;
+    setStudentSummary(null);
+    setStudentSummaryError(null);
+    studentService.getSummary().then((summary) => {
+      if (active) setStudentSummary(summary);
+    }).catch((error: unknown) => {
+      if (active) {
+        setStudentSummaryError(error instanceof Error ? error.message : 'Unable to load student metrics.');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  React.useEffect(() => {
+    let active = true;
+    setLiveAssessmentCount(null);
+    setAssessmentCountError(null);
+    studentService.getAssessments().then((assessments) => {
+      if (active) {
+        setLiveAssessmentCount(assessments.filter((assessment) => assessment.status === 'IN_PROGRESS').length);
+      }
+    }).catch((error: unknown) => {
+      if (active) {
+        setAssessmentCountError(error instanceof Error ? error.message : 'Unable to load assessments.');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  const studentName = user?.name || 'Student';
+  const studentInitials = studentName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('') || 'ST';
 
   // Close sidebar when route changes
   React.useEffect(() => {
@@ -52,7 +102,6 @@ export const StudentLayout: React.FC = () => {
   const getPageTitle = () => {
     const path = location.pathname;
     if (path.includes('/student/dashboard')) return 'Student Workspace';
-    if (path.includes('/student/classes')) return 'Enrolled Classes & Syllabus';
     if (path.includes('/student/assessments')) return 'Timed Coding Assessments';
     if (path.includes('/student/problem-library')) return 'Problem Library';
     if (path.includes('/student/assignments')) return 'Course Assignments & Labs';
@@ -105,7 +154,9 @@ export const StudentLayout: React.FC = () => {
               <h2 className="font-bold text-sm text-[var(--text-primary)] tracking-tight flex items-center gap-1.5">
                 AI STUDIO <span className="text-[10px] px-1.5 py-0.2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded-md font-mono">LEARNER</span>
               </h2>
-              <p className="text-[10px] text-[var(--text-muted)]">Student ID: 48291</p>
+              <p className="text-[10px] text-[var(--text-muted)] break-all">
+                Student ID: {user?.id || 'Unavailable'}
+              </p>
             </div>
           </div>
 
@@ -118,7 +169,7 @@ export const StudentLayout: React.FC = () => {
           </button>
         </div>
 
-        {/* Streak Highlight Card */}
+        {/* Student Activity Summary */}
         <div className="p-3.5 mx-3 my-3 bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-xl flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
@@ -126,11 +177,26 @@ export const StudentLayout: React.FC = () => {
             </div>
             <div>
               <p className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-wider">Coding Streak</p>
-              <p className="text-xs font-mono font-bold text-[var(--text-primary)]">14 Days Active</p>
+              <p className="text-xs font-mono font-bold text-[var(--text-primary)]">
+                {studentSummary ? `${studentSummary.currentStreak} day${studentSummary.currentStreak === 1 ? '' : 's'}` : '— days'}
+              </p>
+              <p className="text-[10px] text-[var(--text-secondary)]">
+                {studentSummary
+                  ? `${studentSummary.activeDays} active coding days`
+                  : studentSummaryError ? 'Student metrics unavailable' : 'Loading activity...'}
+              </p>
             </div>
           </div>
-          <span className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono border border-emerald-500/20 font-bold">+240 XP</span>
+          <span className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono border border-emerald-500/20 font-bold" title={studentSummaryError || undefined}>
+            <Sparkles className="w-3 h-3" />
+            {studentSummary ? `${studentSummary.xp.toLocaleString()} XP` : '— XP'}
+          </span>
         </div>
+        {studentSummaryError && (
+          <p role="alert" className="mx-4 -mt-2 text-[10px] text-red-600 dark:text-red-400">
+            Student metrics unavailable: {studentSummaryError}
+          </p>
+        )}
 
         {/* Links */}
         <nav className="flex-1 px-3 py-2 space-y-1 overflow-y-auto">
@@ -143,23 +209,23 @@ export const StudentLayout: React.FC = () => {
             <span>Overview</span>
           </NavLink>
 
-          <NavLink to="/student/classes" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <GraduationCap className="w-4 h-4 text-[var(--text-muted)]" />
-            <div className="flex items-center justify-between flex-1">
-              <span>Live Classes</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/30 font-mono font-bold animate-pulse">
-                🔴 LIVE
-              </span>
-            </div>
-          </NavLink>
-
           <NavLink to="/student/assessments" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
             <FileCode2 className="w-4 h-4 text-[var(--text-muted)]" />
             <div className="flex items-center justify-between flex-1">
               <span>Assessments</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-[var(--bg-surface-secondary)] text-[var(--text-primary)] border border-[var(--border-default)] font-mono font-bold">1 LIVE</span>
+              <span
+                className="px-1.5 py-0.2 rounded-full text-[10px] bg-[var(--bg-surface-secondary)] text-[var(--text-primary)] border border-[var(--border-default)] font-mono font-bold"
+                title={assessmentCountError || undefined}
+              >
+                {liveAssessmentCount === null ? '— LIVE' : `${liveAssessmentCount} LIVE`}
+              </span>
             </div>
           </NavLink>
+          {assessmentCountError && (
+            <p role="alert" className="px-3 text-[10px] text-red-600 dark:text-red-400">
+              Live assessment count unavailable: {assessmentCountError}
+            </p>
+          )}
 
           <NavLink to="/student/assignments" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
             <FileText className="w-4 h-4 text-[var(--text-muted)]" />
@@ -220,12 +286,26 @@ export const StudentLayout: React.FC = () => {
         {/* Footer info Bento */}
         <div className="p-4 border-t border-[var(--border-default)] bg-[var(--bg-surface)]">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] flex items-center justify-center text-xs font-bold text-[var(--text-primary)]">
-              AR
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs font-medium text-[var(--text-primary)]">Alex Rivera</span>
-              <span className="text-[10px] text-[var(--text-muted)] font-mono">Accuracy: 94.2%</span>
+            {user?.avatar ? (
+              <img
+                src={user.avatar}
+                alt=""
+                className="w-8 h-8 rounded-full object-cover border border-[var(--border-default)]"
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-full bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] flex items-center justify-center text-xs font-bold text-[var(--text-primary)]">
+                {studentInitials}
+              </div>
+            )}
+            <div className="flex min-w-0 flex-col">
+              <span className="text-xs font-medium text-[var(--text-primary)] truncate">{studentName}</span>
+              <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                {studentSummary?.submissions
+                  ? `Coding accuracy: ${studentSummary.acceptanceRate}%`
+                  : studentSummary
+                    ? 'Coding accuracy unavailable'
+                    : 'Coding accuracy: —'}
+              </span>
             </div>
           </div>
         </div>
@@ -238,7 +318,7 @@ export const StudentLayout: React.FC = () => {
           onMenuToggle={() => setSidebarOpen(!sidebarOpen)}
           isSidebarOpen={sidebarOpen}
         />
-        <main className="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 min-w-0 w-full p-3 sm:p-6 md:p-8">
           <Outlet />
         </main>
       </div>

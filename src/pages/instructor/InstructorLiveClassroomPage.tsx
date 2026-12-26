@@ -20,7 +20,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useLiveClassStore } from '@/stores/useLiveClassStore';
 import { useAuthStore } from '@/stores/useAuthStore';
-import { attendanceService } from '@/services/attendanceService';
+import { instructorService } from '@/services/instructorService';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { LiveVideoStage } from '@/components/live/LiveVideoStage';
 import { LiveCodeEditor } from '@/components/live/LiveCodeEditor';
 import { LiveWhiteboard } from '@/components/live/LiveWhiteboard';
@@ -34,7 +35,6 @@ export const InstructorLiveClassroomPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const {
-    classes,
     getClassById,
     getActiveRoom,
     updateLiveCode,
@@ -49,6 +49,8 @@ export const InstructorLiveClassroomPage: React.FC = () => {
     clearWhiteboard,
     updateNotes,
     endLiveClass,
+    toggleRecording,
+    applyExternalSync,
   } = useLiveClassStore();
 
   const room = id ? getClassById(id) : getActiveRoom();
@@ -57,8 +59,26 @@ export const InstructorLiveClassroomPage: React.FC = () => {
   const [isCamOn, setIsCamOn] = useState(true);
   const [isMicOn, setIsMicOn] = useState(true);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
-  const [sessionSeconds, setSessionSeconds] = useState(1520); // starts ~25 mins in
+  const [sessionSeconds, setSessionSeconds] = useState(0);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [attendanceNotice, setAttendanceNotice] = useState<string | null>(null);
+
+  // Supabase Realtime channel for live code & output synchronization
+  useEffect(() => {
+    if (!room || !isSupabaseConfigured || !supabase) return;
+    const channel = supabase.channel(`live_room_${room.id}`);
+    channel
+      .on('broadcast', { event: 'code_sync' }, ({ payload }) => {
+        if (payload?.classId === room.id && payload?.senderId !== user?.id) {
+          applyExternalSync(payload);
+        }
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [room?.id, user?.id, applyExternalSync]);
 
   // Timer counter
   useEffect(() => {
@@ -74,12 +94,20 @@ export const InstructorLiveClassroomPage: React.FC = () => {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const handleEndClass = () => {
-    if (!room) return;
-    if (confirm('Are you sure you want to end this Live Session? All attendance records will be saved.')) {
+  const handleEndClass = async () => {
+    if (!room || !user) return;
+    if (window.confirm('End this Live Session? Attendance records and recording state will be saved.')) {
+      await instructorService.recordLiveAttendance(user, room);
       endLiveClass(room.id);
-      navigate('/instructor/live-sessions');
+      navigate('/instructor/classes');
     }
+  };
+
+  const handleSaveAttendance = async () => {
+    if (!room || !user) return;
+    const count = await instructorService.recordLiveAttendance(user, room);
+    setAttendanceNotice(`Saved attendance for ${count} participant(s).`);
+    setTimeout(() => setAttendanceNotice(null), 3000);
   };
 
   const handleCopyLink = () => {
@@ -91,13 +119,22 @@ export const InstructorLiveClassroomPage: React.FC = () => {
   if (!room || !user) {
     return (
       <div className="p-8 text-center space-y-4">
-        <h2 className="text-xl font-bold text-[var(--text-primary)]">Live Classroom Not Found</h2>
-        <p className="text-xs text-[var(--text-muted)]">The requested live class session is inactive or has expired.</p>
-        <Link to="/instructor/live-sessions">
-          <Button variant="primary" size="sm">
-            Back to Live Sessions
-          </Button>
-        </Link>
+        <h2 className="text-xl font-bold text-[var(--text-primary)]">No Active Live Classroom</h2>
+        <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
+          Launch an instant live class from Studio or pick a scheduled session from My Classes.
+        </p>
+        <div className="flex items-center justify-center gap-2">
+          <Link to="/instructor/classes">
+            <Button variant="outline" size="sm">
+              My Classes
+            </Button>
+          </Link>
+          <Link to="/instructor/live-sessions">
+            <Button variant="primary" size="sm">
+              Open Live Studio
+            </Button>
+          </Link>
+        </div>
       </div>
     );
   }
@@ -139,13 +176,32 @@ export const InstructorLiveClassroomPage: React.FC = () => {
           </div>
 
           <Button
+            variant={room.recordingEnabled !== false ? 'secondary' : 'outline'}
+            size="sm"
+            onClick={() => toggleRecording(room.id)}
+            title="Toggle session recording"
+          >
+            <Radio
+              className={`w-3.5 h-3.5 mr-1 ${
+                room.recordingEnabled !== false ? 'text-rose-500 animate-pulse' : 'text-[var(--text-muted)]'
+              }`}
+            />
+            {room.recordingEnabled !== false ? 'Rec ON' : 'Rec OFF'}
+          </Button>
+
+          <Button variant="outline" size="sm" onClick={handleSaveAttendance}>
+            <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-500" />
+            Save Attendance
+          </Button>
+
+          <Button
             variant="outline"
             size="sm"
             onClick={handleCopyLink}
-            className="bg-[var(--bg-muted)] border-[var(--border-default)] text-[var(--text-primary)] hover:bg-[var(--border-default)] text-xs"
+            className="bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-primary)] text-xs"
           >
             <Share2 className="w-3.5 h-3.5 mr-1" />
-            {copiedLink ? 'Link Copied!' : 'Invite Link'}
+            {copiedLink ? 'Copied!' : 'Invite'}
           </Button>
 
           <Button
@@ -159,6 +215,13 @@ export const InstructorLiveClassroomPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {attendanceNotice && (
+        <div className="px-4 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-600 dark:text-emerald-300 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{attendanceNotice}</span>
+        </div>
+      )}
 
       {/* Main Grid: Left Stage/Workspace (8 cols) & Right Chat/Roster/Polls (4 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -229,8 +292,26 @@ export const InstructorLiveClassroomPage: React.FC = () => {
                 language={room.language}
                 isInstructor={true}
                 instructorOutput={room.instructorOutput}
-                onCodeChange={(code) => updateLiveCode(room.id, code)}
-                onOutputChange={(output) => updateInstructorOutput(room.id, output)}
+                onCodeChange={(code) => {
+                  updateLiveCode(room.id, code);
+                  if (isSupabaseConfigured && supabase) {
+                    supabase.channel(`live_room_${room.id}`).send({
+                      type: 'broadcast',
+                      event: 'code_sync',
+                      payload: { classId: room.id, code, senderId: user.id },
+                    });
+                  }
+                }}
+                onOutputChange={(output) => {
+                  updateInstructorOutput(room.id, output);
+                  if (isSupabaseConfigured && supabase) {
+                    supabase.channel(`live_room_${room.id}`).send({
+                      type: 'broadcast',
+                      event: 'code_sync',
+                      payload: { classId: room.id, instructorOutput: output, senderId: user.id },
+                    });
+                  }
+                }}
               />
             )}
 

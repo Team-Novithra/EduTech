@@ -36,7 +36,7 @@ class AssignmentService {
   async createAssignment(data: Partial<Assignment>): Promise<Assignment> {
     await new Promise((r) => setTimeout(r, 150));
     const newAsg: Assignment = {
-      id: `asg_${Date.now()}`,
+      id: data.id || `asg_${Date.now()}`,
       batchId: data.batchId || 'batch_fsd_2025_01',
       batchName: data.batchName || 'Full Stack & DSA Accelerator',
       title: data.title || 'New Assignment',
@@ -77,6 +77,34 @@ class AssignmentService {
   async getStudentSubmission(assignmentId: string, studentId: string): Promise<AssignmentSubmission | undefined> {
     await new Promise((r) => setTimeout(r, 80));
     return this.submissions.find((s) => s.assignmentId === assignmentId && s.studentId === studentId);
+  }
+
+  async updateAssignment(id: string, updates: Partial<Assignment>): Promise<Assignment> {
+    const idx = this.assignments.findIndex((a) => a.id === id);
+    if (idx === -1) throw new Error('Assignment not found');
+    this.assignments[idx] = { ...this.assignments[idx], ...updates };
+    return this.assignments[idx];
+  }
+
+  async deleteAssignment(id: string): Promise<boolean> {
+    const before = this.assignments.length;
+    this.assignments = this.assignments.filter((a) => a.id !== id);
+    return this.assignments.length < before;
+  }
+
+  async evaluateSubmission(
+    submissionId: string,
+    evaluation: { grade: number; feedback: string }
+  ): Promise<AssignmentSubmission> {
+    const idx = this.submissions.findIndex((s) => s.id === submissionId);
+    if (idx === -1) throw new Error('Submission not found');
+    this.submissions[idx] = {
+      ...this.submissions[idx],
+      grade: evaluation.grade,
+      feedback: evaluation.feedback,
+      status: 'GRADED',
+    };
+    return this.submissions[idx];
   }
 }
 

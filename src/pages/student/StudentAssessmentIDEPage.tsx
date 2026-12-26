@@ -16,25 +16,34 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { useThemeStore } from '@/stores/useThemeStore';
-import { questionService } from '@/services/questionService';
-import { assessmentService } from '@/services/assessmentService';
 import { executionService, CodeExecutionResponse } from '@/services/executionService';
-import { submissionService } from '@/services/submissionService';
-import { Question, Assessment } from '@/types';
+import { studentService, StudentSubmission } from '@/services/studentService';
+import { Question } from '@/types';
+import { StudentAssessment } from '@/services/studentService';
+import { getAssessmentDeadline, getAssessmentTimerStorageKey } from '@/lib/studentAssessmentProgress';
 
-type SupportedLanguage = 'typescript' | 'javascript' | 'python' | 'cpp' | 'java';
+type SupportedLanguage = 'javascript' | 'typescript' | 'python' | 'cpp' | 'java';
+const supportedLanguages: SupportedLanguage[] = ['javascript', 'typescript', 'python', 'cpp', 'java'];
+
+function getSupportedLanguage(language: string): SupportedLanguage {
+  return supportedLanguages.includes(language as SupportedLanguage)
+    ? (language as SupportedLanguage)
+    : 'javascript';
+}
 
 export const StudentAssessmentIDEPage: React.FC = () => {
   const { assessmentId, questionId } = useParams<{ assessmentId: string; questionId: string }>();
   const navigate = useNavigate();
   const { theme } = useThemeStore();
 
-  const [assessment, setAssessment] = useState<Assessment | null>(null);
+  const [assessment, setAssessment] = useState<StudentAssessment | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [studentId, setStudentId] = useState<string | null>(null);
+  const [studentSubmissions, setStudentSubmissions] = useState<StudentSubmission[]>([]);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
 
   // Editor State
-  const [language, setLanguage] = useState<SupportedLanguage>('typescript');
+  const [language, setLanguage] = useState<SupportedLanguage>('javascript');
   const [code, setCode] = useState('');
 
   // Execution & Test State
@@ -45,64 +54,103 @@ export const StudentAssessmentIDEPage: React.FC = () => {
   const [executionResult, setExecutionResult] = useState<CodeExecutionResponse | null>(null);
 
   // Timer & Proctoring State
-  const [secondsRemaining, setSecondsRemaining] = useState(5400); // 90 mins
+  const [secondsRemaining, setSecondsRemaining] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [tabSwitches, setTabSwitches] = useState(0);
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'problem' | 'code' | 'tests'>('problem');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Load Assessment & Questions
   useEffect(() => {
+    let active = true;
     async function load() {
-      const [asList, qList] = await Promise.all([
-        assessmentService.getAssessments(),
-        questionService.getQuestions(),
-      ]);
-      const currentAs = asList.find((a) => a.id === assessmentId) || asList[0];
-      setAssessment(currentAs);
-
-      // Filter questions in this assessment
-      const filtered = qList.filter((q) => currentAs?.questionIds?.includes(q.id));
-      const finalQuestions = filtered.length > 0 ? filtered : qList.slice(0, 3);
-      setQuestions(finalQuestions);
-
-      // Find question index by URL param if provided
-      if (questionId) {
-        const foundIdx = finalQuestions.findIndex((q) => q.id === questionId);
-        if (foundIdx !== -1) setCurrentQuestionIndex(foundIdx);
+      if (!assessmentId) {
+        setLoadError('Assessment was not specified.');
+        return;
+      }
+      try {
+        const [
+          { assessment: currentAssessment, questions: assessmentQuestions },
+          preferences,
+          submissions,
+          profile,
+        ] = await Promise.all([
+          studentService.getAssessmentQuestions(assessmentId),
+          studentService.getPreferences(),
+          studentService.getSubmissions(),
+          studentService.getProfile(),
+        ]);
+        if (!active) return;
+        setAssessment(currentAssessment);
+        setQuestions(assessmentQuestions);
+        setStudentId(profile.id);
+        setStudentSubmissions(submissions.filter((submission) => submission.assessmentId === assessmentId));
+        setLanguage(getSupportedLanguage(preferences.preferredLanguage));
+        const foundIndex = assessmentQuestions.findIndex((question) => question.id === questionId);
+        if (foundIndex >= 0) setCurrentQuestionIndex(foundIndex);
+        else if (questionId) setLoadError('This question is not part of the selected assessment.');
+      } catch (error) {
+        if (active) setLoadError(error instanceof Error ? error.message : 'Unable to load this assessment.');
       }
     }
     load();
+    return () => {
+      active = false;
+    };
   }, [assessmentId, questionId]);
 
   const currentQuestion = questions[currentQuestionIndex];
 
   // Set initial template when question or language changes
   useEffect(() => {
-    if (currentQuestion) {
-      const starter =
-        currentQuestion.codeTemplates?.[language] ||
-        currentQuestion.starterCode ||
-        '// Write your solution here\n';
-      setCode(starter);
-      setExecutionResult(null);
+    if (!currentQuestion || !assessmentId || !studentId) return;
+    const savedSubmission = studentSubmissions.find((submission) =>
+      submission.questionId === currentQuestion.id
+    );
+    const draftKey = `student-assessment-draft:${studentId}:${assessmentId}:${currentQuestion.id}`;
+    let draft: string | null = null;
+    try {
+      draft = localStorage.getItem(draftKey);
+    } catch (storageError) {
+      setActionError(storageError instanceof Error ? storageError.message : 'Unable to restore your saved code.');
     }
-  }, [currentQuestionIndex, questions, language]);
+    setCode(draft ?? savedSubmission?.code ?? currentQuestion.starterCode[language] ?? '');
+    setExecutionResult(null);
+  }, [currentQuestion, assessmentId, studentId, studentSubmissions, language]);
 
   // Countdown Timer Hook
   useEffect(() => {
-    const timer = setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleSubmitAssessment();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
+    if (!assessment || !assessmentId || !studentId) return;
+    const storageKey = getAssessmentTimerStorageKey(studentId, assessmentId);
+    let startedAt: number;
+    try {
+      const savedStartValue = localStorage.getItem(storageKey);
+      const savedStart = Number(savedStartValue);
+      if (Number.isFinite(savedStart) && savedStart > 0) {
+        startedAt = savedStart;
+      } else {
+        startedAt = Date.now();
+        localStorage.setItem(storageKey, String(startedAt));
+      }
+    } catch (storageError) {
+      setActionError(storageError instanceof Error ? storageError.message : 'Unable to save the assessment timer.');
+      startedAt = Date.now();
+    }
+    const deadline = getAssessmentDeadline(startedAt, assessment.durationMinutes, assessment.endTime);
+    const updateTimer = () => {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setSecondsRemaining(remaining);
+      if (remaining === 0) {
+        window.clearInterval(timer);
+        navigate('/student/assessments');
+      }
+    };
+    const timer = window.setInterval(updateTimer, 1000);
+    updateTimer();
+    return () => window.clearInterval(timer);
+  }, [assessment, assessmentId, studentId, navigate]);
 
   // Proctoring: Tab switch detector
   useEffect(() => {
@@ -124,25 +172,51 @@ export const StudentAssessmentIDEPage: React.FC = () => {
   const handleRunCode = async () => {
     if (!currentQuestion) return;
     setIsRunning(true);
+    setActionError(null);
     setActiveBottomTab('results');
+    let result: CodeExecutionResponse;
     try {
-      const res = await executionService.executeWithTestCases(
+      result = await executionService.executeWithTestCases(
         code,
         language,
         currentQuestion.testCases.filter((tc) => !tc.isHidden)
       );
-      setExecutionResult(res);
-    } catch (err: any) {
-      setExecutionResult({
+    } catch (err: unknown) {
+      result = {
         stdout: '',
-        error: err.message || 'Execution error',
+        error: err instanceof Error ? err.message : 'Execution error',
         status: 'RUNTIME_ERROR',
+        score: 0,
+        maxScore: currentQuestion.points,
         passedTests: 0,
-        totalTests: currentQuestion.testCases.length,
+        totalTests: currentQuestion.testCases.filter((tc) => !tc.isHidden).length,
         executionTimeMs: 0,
         memoryUsedMb: 0,
         testCaseResults: [],
+      };
+    }
+
+    setExecutionResult(result);
+    try {
+      await studentService.createExecutionLog({
+        assessmentId: assessment?.id,
+        questionId: currentQuestion.id,
+        language,
+        code,
+        status: result.status,
+        score: result.totalTests
+          ? Math.round((result.passedTests / result.totalTests) * currentQuestion.points)
+          : 0,
+        maxScore: currentQuestion.points,
+        totalTests: result.totalTests,
+        passedTests: result.passedTests,
+        executionTimeMs: result.executionTimeMs,
+        memoryUsedMb: result.memoryUsedMb,
+        testCaseResults: result.testCaseResults,
+        errorMessage: result.error || result.compilerMessage || result.runtimeError,
       });
+    } catch (logError) {
+      setActionError(logError instanceof Error ? logError.message : 'Unable to save this run to your execution log.');
     } finally {
       setIsRunning(false);
     }
@@ -151,6 +225,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
   const handleSubmitSolution = async () => {
     if (!currentQuestion) return;
     setIsSubmitting(true);
+    setActionError(null);
     try {
       const res = await executionService.executeWithTestCases(
         code,
@@ -158,18 +233,17 @@ export const StudentAssessmentIDEPage: React.FC = () => {
         currentQuestion.testCases
       );
       setExecutionResult(res);
-      await submissionService.createSubmission({
-        studentId: 'usr-student-01',
-        studentName: 'Alex Turner',
-        studentEmail: 'alex.turner@student.codepulse.io',
-        assessmentId: assessment?.id || 'asm-01',
-        assessmentTitle: assessment?.title || 'Coding Assessment',
+      const savedSubmission = await studentService.createSubmission({
+        assessmentId: assessment?.id,
+        assessmentTitle: assessment?.title,
         questionId: currentQuestion.id,
         questionTitle: currentQuestion.title,
         code,
         language,
         status: res.status,
-        score: Math.round((res.passedTests / res.totalTests) * currentQuestion.points),
+        score: res.totalTests
+          ? Math.round((res.passedTests / res.totalTests) * currentQuestion.points)
+          : 0,
         maxScore: currentQuestion.points,
         totalTests: res.totalTests,
         passedTests: res.passedTests,
@@ -177,6 +251,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
         memoryUsedMb: res.memoryUsedMb,
         testCaseResults: res.testCaseResults,
       });
+      setStudentSubmissions((current) => [savedSubmission, ...current]);
 
       // Move to next question if exists
       if (currentQuestionIndex < questions.length - 1) {
@@ -184,14 +259,29 @@ export const StudentAssessmentIDEPage: React.FC = () => {
       } else {
         setIsSubmitModalOpen(true);
       }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to save your submission.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleSubmitAssessment = () => {
+  function handleSubmitAssessment() {
     setIsSubmitModalOpen(false);
     navigate('/student/assessments');
+  }
+
+  const handleCodeChange = (nextCode: string) => {
+    setCode(nextCode);
+    if (!assessmentId || !studentId || !currentQuestion) return;
+    try {
+      localStorage.setItem(
+        `student-assessment-draft:${studentId}:${assessmentId}:${currentQuestion.id}`,
+        nextCode
+      );
+    } catch (storageError) {
+      setActionError(storageError instanceof Error ? storageError.message : 'Unable to save your code draft.');
+    }
   };
 
   const toggleFullscreen = () => {
@@ -204,10 +294,21 @@ export const StudentAssessmentIDEPage: React.FC = () => {
     }
   };
 
+  if (loadError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-[var(--text-primary)]">
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">{loadError}</p>
+        <Button variant="outline" onClick={() => navigate('/student/assessments')}>Back to assessments</Button>
+      </div>
+    );
+  }
+
   if (!currentQuestion) {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-[var(--text-primary)]" />
+        {questions.length === 0 && assessment ? (
+          <p>No published questions are available for this assessment.</p>
+        ) : <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-[var(--text-primary)]" />}
       </div>
     );
   }
@@ -271,10 +372,10 @@ export const StudentAssessmentIDEPage: React.FC = () => {
           </div>
 
           {/* Tab Switch warning badge */}
-          {tabSwitches > 0 && (
+          {tabSwitches > 0 && assessment?.settings.proctoring.tabSwitchLimit > 0 && (
             <Badge variant="warning" size="sm" className="hidden sm:inline-flex">
               <Shield className="w-3 h-3 mr-1" />
-              {tabSwitches}/3 Violations
+              {tabSwitches}/{assessment.settings.proctoring.tabSwitchLimit} tab switches
             </Badge>
           )}
 
@@ -420,17 +521,15 @@ export const StudentAssessmentIDEPage: React.FC = () => {
                 onChange={(e) => setLanguage(e.target.value as SupportedLanguage)}
                 className="bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-md px-2 py-1 text-xs font-mono text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-[var(--border-focus)]"
               >
-                <option value="typescript">TypeScript 5.x</option>
                 <option value="javascript">JavaScript (Node.js)</option>
+                <option value="typescript">TypeScript</option>
                 <option value="python">Python 3.11</option>
                 <option value="cpp">C++ (GCC 13)</option>
                 <option value="java">Java 21</option>
               </select>
 
               <button
-                onClick={() =>
-                  setCode(currentQuestion.codeTemplates?.[language] || currentQuestion.starterCode || '')
-                }
+                onClick={() => setCode(currentQuestion.starterCode[language] || '')}
                 className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer"
                 title="Reset to starter template"
               >
@@ -460,7 +559,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
             {/* Editable code buffer */}
             <textarea
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => handleCodeChange(e.target.value)}
               className="flex-1 p-3 bg-transparent text-[var(--text-primary)] font-mono text-xs leading-relaxed focus:outline-none resize-none overflow-y-auto whitespace-pre tab-4"
               spellCheck={false}
               autoCapitalize="none"
@@ -468,6 +567,11 @@ export const StudentAssessmentIDEPage: React.FC = () => {
           </div>
 
           {/* Action Bar (Run Sample Tests & Submit Solution) */}
+          {actionError && (
+            <p role="alert" className="px-4 py-2 text-xs text-red-600 dark:text-red-400">
+              {actionError}
+            </p>
+          )}
           <div className="h-12 bg-[var(--bg-surface)] border-t border-[var(--border-default)] px-3 sm:px-4 flex items-center justify-between shrink-0 gap-2">
             <div className="flex items-center gap-1.5 sm:gap-2">
               <button
@@ -621,7 +725,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
         isOpen={isSubmitModalOpen}
         onClose={() => setIsSubmitModalOpen(false)}
         title="Submit & Conclude Assessment?"
-        description="Are you sure you want to finalize your answers? You will not be able to re-enter this test session."
+        description="Submitted answers are saved. Unsubmitted questions remain unanswered, and you can continue this assessment while it is open."
       >
         <div className="space-y-4 text-xs">
           <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-xl border border-[var(--border-default)] space-y-1.5">

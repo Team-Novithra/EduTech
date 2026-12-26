@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Video,
@@ -21,12 +21,16 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { useLiveClassStore } from '@/stores/useLiveClassStore';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { instructorService } from '@/services/instructorService';
+import { Batch } from '@/types';
 
 export const InstructorLiveSessionsPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { classes, startLiveClass, getLiveClasses, getScheduledClasses, getEndedClasses } = useLiveClassStore();
 
+  const [assignedBatches, setAssignedBatches] = useState<Batch[]>([]);
+  const [selectedBatchId, setSelectedBatchId] = useState('');
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newTopic, setNewTopic] = useState('');
@@ -34,21 +38,41 @@ export const InstructorLiveSessionsPage: React.FC = () => {
   const [newTime, setNewTime] = useState('16:00 EST');
   const [newDuration, setNewDuration] = useState('90');
 
-  const liveClasses = getLiveClasses();
-  const scheduledClasses = getScheduledClasses();
-  const endedClasses = getEndedClasses();
+  useEffect(() => {
+    if (!user) return;
+    instructorService.getAssignedBatches(user).then((res) => {
+      setAssignedBatches(res.batches);
+      if (res.batches.length > 0) {
+        setSelectedBatchId((prev) => prev || res.batches[0].id);
+      }
+    });
+  }, [user]);
+
+  const assignedBatchIds = new Set(assignedBatches.map((b) => b.id));
+  const liveClasses = getLiveClasses().filter(
+    (c) => !c.batchId || assignedBatchIds.has(c.batchId) || c.instructorId === user?.id
+  );
+  const scheduledClasses = getScheduledClasses().filter(
+    (c) => !c.batchId || assignedBatchIds.has(c.batchId) || c.instructorId === user?.id
+  );
+  const endedClasses = getEndedClasses().filter(
+    (c) => !c.batchId || assignedBatchIds.has(c.batchId) || c.instructorId === user?.id
+  );
   const activeClass = liveClasses[0];
 
   const handleLaunchInstantClass = () => {
+    const batch = assignedBatches.find((b) => b.id === selectedBatchId) || assignedBatches[0];
     const launched = startLiveClass({
-      title: 'Live Lab: Dynamic Programming & Graph Optimization',
-      topic: 'Memoization, Tabulation & Bellman-Ford Shortest Path',
-      description: 'Live interactive coding lecture with real-time TypeScript sandbox execution and student Q&A.',
-      instructorId: user?.id || 'usr_inst_01',
-      instructorName: user?.name || 'Dr. Elena Rostova',
-      instructorAvatar: user?.avatar || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+      batchId: batch?.id || '',
+      batchName: batch?.name || 'Assigned Cohort',
+      title: 'Live Lab: Interactive Coding & Algorithms Session',
+      topic: 'Live Problem Solving & Code Walkthrough',
+      description: 'Live interactive coding lecture with real-time sandbox execution and student Q&A.',
+      instructorId: user?.id || '',
+      instructorName: user?.name || 'Instructor',
+      instructorAvatar: user?.avatar || '',
       durationMinutes: 90,
-      tags: ['DP', 'Graphs', 'Algorithms', 'TypeScript'],
+      tags: ['LiveClass', 'Algorithms', 'CodingLab'],
     });
 
     navigate(`/instructor/live-classroom/${launched.id}`);
@@ -57,16 +81,21 @@ export const InstructorLiveSessionsPage: React.FC = () => {
   const handleScheduleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
+    const batch = assignedBatches.find((b) => b.id === selectedBatchId) || assignedBatches[0];
 
     const launched = startLiveClass({
+      batchId: batch?.id || '',
+      batchName: batch?.name || 'Assigned Cohort',
       title: newTitle.trim(),
-      topic: newTopic.trim() || 'Core Algorithm & System Design Workshop',
+      topic: newTopic.trim() || 'Live Interactive Workshop',
       description: 'Scheduled live lecture for cohort students with interactive shared Monaco code editor.',
-      instructorId: user?.id || 'usr_inst_01',
-      instructorName: user?.name || 'Dr. Elena Rostova',
-      instructorAvatar: user?.avatar || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+      instructorId: user?.id || '',
+      instructorName: user?.name || 'Instructor',
+      instructorAvatar: user?.avatar || '',
+      scheduledDate: newDate,
+      scheduledTime: newTime,
       durationMinutes: parseInt(newDuration, 10) || 90,
-      tags: ['LiveClass', 'Lecture', 'CodePulse'],
+      tags: ['LiveClass', 'Lecture'],
     });
 
     setShowScheduleModal(false);
@@ -135,6 +164,25 @@ export const InstructorLiveSessionsPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleScheduleSubmit} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block text-[var(--text-primary)] font-semibold mb-1">Assigned Batch</label>
+                <select
+                  value={selectedBatchId}
+                  onChange={(e) => setSelectedBatchId(e.target.value)}
+                  required={assignedBatches.length > 0}
+                  className="w-full bg-[var(--bg-muted)] border border-[var(--border-default)] focus:border-[var(--border-hover)] rounded-xl px-3 py-2 text-[var(--text-primary)] focus:outline-none"
+                >
+                  {assignedBatches.length === 0 ? (
+                    <option value="">Personal Studio Session</option>
+                  ) : (
+                    assignedBatches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.code} — {b.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
               <div>
                 <label className="block text-[var(--text-primary)] font-semibold mb-1">Class Title</label>
                 <input
@@ -357,90 +405,117 @@ export const InstructorLiveSessionsPage: React.FC = () => {
   );
 };
 
-export const InstructorAnalyticsPage: React.FC = () => {
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Batch Performance Analytics</h2>
-        <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-          Deep-dive student comprehension across specific algorithm topics.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <Card className="p-5 space-y-2">
-          <span className="text-xs font-semibold text-[var(--text-muted)]">Class Average</span>
-          <p className="text-3xl font-bold text-[var(--text-primary)] font-mono">88.4%</p>
-          <p className="text-xs text-[var(--text-muted)]">+4.2% higher than curriculum baseline</p>
-        </Card>
-        <Card className="p-5 space-y-2">
-          <span className="text-xs font-semibold text-[var(--text-muted)]">Top Problem Topic</span>
-          <p className="text-3xl font-bold text-emerald-500 dark:text-emerald-400 font-mono">HashMaps</p>
-          <p className="text-xs text-[var(--text-muted)]">96% first-pass acceptance rate</p>
-        </Card>
-        <Card className="p-5 space-y-2">
-          <span className="text-xs font-semibold text-[var(--text-muted)]">Needs Review Topic</span>
-          <p className="text-3xl font-bold text-amber-500 dark:text-amber-400 font-mono">Graph DP</p>
-          <p className="text-xs text-[var(--text-muted)]">64% acceptance on memoization tests</p>
-        </Card>
-      </div>
-    </div>
-  );
-};
-
 export const InstructorReportsPage: React.FC = () => {
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Instructor Gradebooks & Reports</h2>
-        <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-          Download CSV summaries of tests, attendance records, and student submission code archives.
-        </p>
-      </div>
-      <Card className="p-6 text-xs text-[var(--text-secondary)]">
-        <p>Cohort 2025-A Full Gradebook is ready for export.</p>
-        <Button variant="primary" size="sm" className="mt-4" onClick={() => alert('Exporting CSV gradebook...')}>
-          Download Gradebook CSV
-        </Button>
-      </Card>
-    </div>
-  );
-};
+  const { user } = useAuthStore();
+  const [exporting, setExporting] = useState(false);
 
-export const InstructorNotificationsPage: React.FC = () => {
+  const handleDownloadGradebook = async () => {
+    if (!user) return;
+    setExporting(true);
+    try {
+      const overview = await instructorService.getPerformanceAnalytics(user, 'ALL');
+      const headers = [
+        'Student Name',
+        'Email',
+        'Assigned Batches',
+        'Average Score (%)',
+        'Assignments Completed',
+        'Total Assignments',
+        'Accepted Submissions',
+        'Total Code Submissions',
+      ];
+      const rows = overview.studentMetrics.map((s) => [
+        `"${s.name.replace(/"/g, '""')}"`,
+        `"${s.email}"`,
+        `"${s.batchNames.join('; ').replace(/"/g, '""')}"`,
+        s.avgScore,
+        s.assignmentsCompleted,
+        s.totalAssignments,
+        s.acceptedSubmissions,
+        s.codeSubmissions,
+      ]);
+      const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `instructor_gradebook_${new Date().toISOString().split('T')[0]}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Instructor Notifications</h2>
-        <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-          Submission alerts, proctor violation notifications, and student questions.
+        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">
+          Instructor Gradebooks & Reports
+        </h2>
+        <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
+          Download real-time CSV summaries of student scores, assignment completion, and coding submissions across your assigned batches.
         </p>
       </div>
-      <Card className="p-4 space-y-3 text-xs">
-        <div className="p-3 bg-[var(--bg-muted)]/50 rounded-lg border border-[var(--border-default)]">
-          <span className="font-bold text-[var(--text-primary)] block">Assessment Submission</span>
-          <p className="text-[var(--text-muted)]">Alex Turner completed DSA Mid-Term Exam (Score: 92/100).</p>
+      <Card className="p-6 text-xs text-[var(--text-secondary)] space-y-4">
+        <p>Export a complete gradebook snapshot scoped strictly to students enrolled in your assigned batches.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" size="sm" onClick={handleDownloadGradebook} isLoading={exporting}>
+            <Download className="w-3.5 h-3.5 mr-1.5" />
+            Download Scoped Gradebook CSV
+          </Button>
+          <Link to="/instructor/performance">
+            <Button variant="outline" size="sm">
+              Open Performance Charts
+              <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+            </Button>
+          </Link>
         </div>
       </Card>
     </div>
   );
 };
 
-export const InstructorSettingsPage: React.FC = () => {
+export const InstructorNotificationsPage: React.FC = () => {
+  const [items, setItems] = useState<{ id: string; title: string; message: string; createdAt: string }[]>([]);
+
+  useEffect(() => {
+    import('@/services/notificationService').then((m) =>
+      m.notificationService.getNotifications('INSTRUCTOR').then(setItems)
+    );
+  }, []);
+
   return (
-    <div className="space-y-6 max-w-xl">
-      <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Faculty Preferences</h2>
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">
+            Instructor Notifications
+          </h2>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
+            Submission alerts, proctor violation notifications, and student inquiries.
+          </p>
+        </div>
+        <Link to="/instructor/announcements">
+          <Button variant="outline" size="sm">
+            Manage Announcements
+          </Button>
+        </Link>
       </div>
-      <Card className="p-6 space-y-4 text-xs">
-        <label className="flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
-          <input type="checkbox" defaultChecked className="rounded accent-purple-500" />
-          Email me when a student submits an assessment
-        </label>
-        <label className="flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
-          <input type="checkbox" defaultChecked className="rounded accent-purple-500" />
-          Real-time audible chime on proctor violation
-        </label>
+      <Card className="p-4 space-y-3 text-xs">
+        {items.length === 0 ? (
+          <p className="p-4 text-center text-[var(--text-muted)]">No notifications at the moment.</p>
+        ) : (
+          items.map((n) => (
+            <div
+              key={n.id}
+              className="p-3.5 bg-[var(--bg-surface-secondary)] rounded-xl border border-[var(--border-default)]"
+            >
+              <span className="font-bold text-[var(--text-primary)] block">{n.title}</span>
+              <p className="text-[var(--text-secondary)] mt-0.5">{n.message}</p>
+            </div>
+          ))
+        )}
       </Card>
     </div>
   );

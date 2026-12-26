@@ -20,13 +20,14 @@ class AssessmentService {
   async createAssessment(data: Partial<Assessment>): Promise<Assessment> {
     await new Promise((r) => setTimeout(r, 200));
     const newAssessment: Assessment = {
-      id: `asm_${Date.now()}`,
+      id: data.id || `asm_${Date.now()}`,
       title: data.title || 'New Assessment',
       description: data.description || 'Assessment description here.',
       batchIds: data.batchIds || ['batch_fsd_2025_01'],
       batchNames: data.batchNames || ['Full Stack & DSA Accelerator (Cohort 2025-A)'],
       questionIds: data.questionIds || ['q_01_two_sum'],
       durationMinutes: data.durationMinutes || 60,
+      maxAttempts: data.maxAttempts ?? 1,
       startTime: data.startTime || new Date().toISOString(),
       endTime: data.endTime || new Date(Date.now() + 7 * 86400000).toISOString(),
       status: data.status || 'UPCOMING',
@@ -61,6 +62,12 @@ class AssessmentService {
     if (idx === -1) throw new Error('Assessment not found');
     this.assessments[idx] = { ...this.assessments[idx], ...updates };
     return this.assessments[idx];
+  }
+
+  async deleteAssessment(id: string): Promise<boolean> {
+    const before = this.assessments.length;
+    this.assessments = this.assessments.filter((a) => a.id !== id);
+    return this.assessments.length < before;
   }
 }
 

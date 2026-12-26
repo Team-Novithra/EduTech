@@ -1,4 +1,5 @@
 import { SubmissionStatus, TestCaseResult, TestCase } from '@/types';
+import { apiRequest } from './api';
 
 export interface CodeExecutionRequest {
   code: string;
@@ -119,6 +120,25 @@ export const executionService = {
     onStateChange?: (state: 'IDLE' | 'QUEUED' | 'RUNNING' | 'COMPLETED') => void
   ): Promise<CodeExecutionResponse> {
     onStateChange?.('QUEUED');
+    try {
+      const response = await apiRequest<CodeExecutionResponse>('/submissions/run', {
+        method: 'POST',
+        body: JSON.stringify({
+          sourceCode: request.code,
+          language: request.language,
+          questionId: request.questionId,
+          testCases: request.testCases,
+        }),
+      });
+      onStateChange?.('COMPLETED');
+      return response;
+    } catch (error) {
+      if (request.language !== 'javascript' && request.language !== 'typescript') {
+        onStateChange?.('COMPLETED');
+        throw error;
+      }
+      console.warn('Judge0 backend unavailable; using browser fallback.', error);
+    }
     await new Promise((r) => setTimeout(r, 250));
 
     onStateChange?.('RUNNING');

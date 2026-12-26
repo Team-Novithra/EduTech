@@ -163,7 +163,7 @@ export interface ClassSession {
   date: string;
   time: string;
   durationMinutes: number;
-  status: 'SCHEDULED' | 'LIVE' | 'COMPLETED';
+  status: 'SCHEDULED' | 'LIVE' | 'COMPLETED' | 'CANCELLED';
   meetUrl?: string;
   recordingUrl?: string;
   description?: string;
@@ -208,6 +208,10 @@ export interface Question {
   difficulty: Difficulty;
   languages: string[];
   points: number;
+  isChallenge?: boolean;
+  timeLimitMs?: number;
+  memoryLimitMb?: number;
+  authorId?: string;
   status: 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
   description: string;
   examples: {
@@ -256,6 +260,7 @@ export interface Assessment {
   batchNames?: string[];
   questionIds: string[];
   durationMinutes: number;
+  maxAttempts?: number;
   startTime: string;
   endTime: string;
   status: AssessmentStatus;
@@ -301,23 +306,33 @@ export interface Submission {
   questionId: string;
   questionTitle: string;
   studentId: string;
-  studentName: string;
-  studentEmail: string;
+  studentName?: string;
+  studentEmail?: string;
   batchId?: string;
   batchName?: string;
   language: string;
-  code: string;
+  code?: string;
+  sourceCode?: string;
   status: SubmissionStatus;
   score: number;
-  maxScore: number;
+  maxScore?: number;
   totalTests: number;
-  passedTests: number;
-  executionTimeMs: number;
-  memoryUsedMb: number;
+  passedTests?: number;
+  testsPassed?: number;
+  executionTimeMs?: number;
+  runtimeMs?: number | null;
+  memoryUsedMb?: number;
+  memoryMB?: number | null;
   submittedAt: string;
-  testCaseResults: TestCaseResult[];
+  createdAt?: string;
+  totalPoints?: number;
+  testCaseResults?: TestCaseResult[];
   compilerMessage?: string;
   runtimeError?: string;
+  manualMarks?: number;
+  evaluatorFeedback?: string;
+  evaluatedBy?: string;
+  evaluatedAt?: string;
 }
 
 export interface Assignment {
@@ -329,6 +344,7 @@ export interface Assignment {
   dueDate: string;
   totalPoints: number;
   status: 'ACTIVE' | 'DRAFT' | 'CLOSED';
+  allowedLanguages?: string[];
   submissionsCount: number;
   totalStudents: number;
   attachments?: { name: string; size: string; url: string }[];
@@ -348,6 +364,7 @@ export interface AssignmentSubmission {
   maxGrade: number;
   feedback?: string;
   content: string;
+  language?: string;
   fileName?: string;
 }
 
@@ -526,6 +543,7 @@ export interface LiveClassRoom {
   whiteboardStrokes: LiveWhiteboardStroke[];
   participants: LiveParticipant[];
   recordingUrl?: string;
+  recordingEnabled?: boolean;
 }
 
 export type InterviewType =
