@@ -124,7 +124,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
 
   // Countdown Timer Hook
   useEffect(() => {
-    if (!assessment || !assessmentId || !studentId) return;
+    if (!assessment || !assessmentId || !studentId || !hasStarted) return;
     const storageKey = getAssessmentTimerStorageKey(studentId, assessmentId);
     let startedAt: number;
     try {
@@ -152,7 +152,15 @@ export const StudentAssessmentIDEPage: React.FC = () => {
     const timer = window.setInterval(updateTimer, 1000);
     updateTimer();
     return () => window.clearInterval(timer);
-  }, [assessment, assessmentId, studentId, navigate]);
+  }, [assessment, assessmentId, studentId, hasStarted, navigate]);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
 
   // Proctoring: detect hidden tabs and focus moving to another window.
   useEffect(() => {
@@ -288,7 +296,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
     }
   };
 
-  function handleSubmitAssessment() {
+  async function handleSubmitAssessment() {
     setIsSubmitModalOpen(false);
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -312,16 +320,27 @@ export const StudentAssessmentIDEPage: React.FC = () => {
     }
   };
 
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
+  const enterFullscreen = async () => {
+    setActionError(null);
+    try {
+      await document.documentElement.requestFullscreen();
       setIsFullscreen(true);
-    } catch (error) {
+    } catch (error: unknown) {
       setActionError(
         error instanceof Error
           ? `Fullscreen could not be enabled: ${error.message}`
           : 'Fullscreen could not be enabled. Allow fullscreen in your browser and try again.'
       );
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch((error: unknown) => {
+        setActionError(error instanceof Error ? error.message : 'Unable to exit fullscreen.');
+      });
+    } else {
+      void enterFullscreen();
     }
   };
 
@@ -379,7 +398,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => void leaveAssessment()}
+            onClick={() => void handleSubmitAssessment()}
             className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2 sm:px-3 text-xs shrink-0"
           >
             <ChevronLeft className="w-4 h-4 mr-0.5 sm:mr-1" />
