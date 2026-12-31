@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Clock,
@@ -56,7 +56,9 @@ export const StudentAssessmentIDEPage: React.FC = () => {
   // Timer & Proctoring State
   const [secondsRemaining, setSecondsRemaining] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hasStarted, setHasStarted] = useState(false);
   const [tabSwitches, setTabSwitches] = useState(0);
+  const hasLostFocus = useRef(false);
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'problem' | 'code' | 'tests'>('problem');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -122,7 +124,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
 
   // Countdown Timer Hook
   useEffect(() => {
-    if (!assessment || !assessmentId || !studentId) return;
+    if (!assessment || !assessmentId || !studentId || !hasStarted) return;
     const storageKey = getAssessmentTimerStorageKey(studentId, assessmentId);
     let startedAt: number;
     try {
@@ -150,17 +152,45 @@ export const StudentAssessmentIDEPage: React.FC = () => {
     const timer = window.setInterval(updateTimer, 1000);
     updateTimer();
     return () => window.clearInterval(timer);
-  }, [assessment, assessmentId, studentId, navigate]);
+  }, [assessment, assessmentId, studentId, hasStarted, navigate]);
 
-  // Proctoring: Tab switch detector
   useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  // Proctoring: detect hidden tabs and focus moving to another window.
+  useEffect(() => {
+    const recordFocusLoss = () => {
+      if (hasLostFocus.current) return;
+      hasLostFocus.current = true;
+      setTabSwitches((prev) => prev + 1);
+    };
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        setTabSwitches((prev) => prev + 1);
+        recordFocusLoss();
+      } else if (document.hasFocus()) {
+        hasLostFocus.current = false;
       }
     };
+    const handleWindowBlur = () => recordFocusLoss();
+    const handleWindowFocus = () => {
+      if (document.visibilityState === 'visible') {
+        hasLostFocus.current = false;
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
   }, []);
 
   const formatTime = (secs: number) => {
@@ -266,8 +296,14 @@ export const StudentAssessmentIDEPage: React.FC = () => {
     }
   };
 
-  function handleSubmitAssessment() {
+  async function handleSubmitAssessment() {
     setIsSubmitModalOpen(false);
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to exit fullscreen.');
+      return;
+    }
     navigate('/student/assessments');
   }
 
@@ -284,14 +320,33 @@ export const StudentAssessmentIDEPage: React.FC = () => {
     }
   };
 
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
+  const enterFullscreen = async () => {
+    setActionError(null);
+    try {
+      await document.documentElement.requestFullscreen();
       setIsFullscreen(true);
-    } else {
-      document.exitFullscreen().catch(() => {});
-      setIsFullscreen(false);
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof Error
+          ? `Fullscreen could not be enabled: ${error.message}`
+          : 'Fullscreen could not be enabled. Allow fullscreen in your browser and try again.'
+      );
     }
+  };
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch((error: unknown) => {
+        setActionError(error instanceof Error ? error.message : 'Unable to exit fullscreen.');
+      });
+    } else {
+      void enterFullscreen();
+    }
+  };
+
+  const handleStartAssessment = async () => {
+    await enterFullscreen();
+    if (document.fullscreenElement) setHasStarted(true);
   };
 
   if (loadError) {
@@ -313,6 +368,27 @@ export const StudentAssessmentIDEPage: React.FC = () => {
     );
   }
 
+  if (!hasStarted) {
+    return (
+      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-4">
+        <div className="w-full max-w-lg rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-center space-y-4">
+          <Shield className="w-8 h-8 mx-auto text-emerald-500" />
+          <h1 className="text-xl font-bold">{assessment?.title || 'Coding Assessment'}</h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Start in fullscreen mode. Leaving fullscreen will pause code editing until you return to fullscreen.
+          </p>
+          {actionError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{actionError}</p>}
+          <Button variant="primary" onClick={handleStartAssessment}>
+            Begin Assessment in Fullscreen
+          </Button>
+          <Button variant="ghost" onClick={() => navigate('/student/assessments')}>
+            Back to assessments
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col overflow-hidden select-none">
       {/* Top Header Bar */}
@@ -322,7 +398,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => navigate('/student/assessments')}
+            onClick={() => void handleSubmitAssessment()}
             className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2 sm:px-3 text-xs shrink-0"
           >
             <ChevronLeft className="w-4 h-4 mr-0.5 sm:mr-1" />
@@ -380,7 +456,21 @@ export const StudentAssessmentIDEPage: React.FC = () => {
           )}
 
           {/* Fullscreen Toggle */}
-          <Button variant="ghost" size="icon" onClick={toggleFullscreen} className="text-[var(--text-secondary)] hidden sm:flex">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => {
+              if (document.fullscreenElement) {
+                void document.exitFullscreen().catch((error: unknown) => {
+                  setActionError(error instanceof Error ? error.message : 'Unable to exit fullscreen.');
+                });
+              } else {
+                void enterFullscreen();
+              }
+            }}
+            className="text-[var(--text-secondary)] hidden sm:flex"
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </Button>
 
@@ -519,6 +609,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
               <select
                 value={language}
                 onChange={(e) => setLanguage(e.target.value as SupportedLanguage)}
+                disabled={!isFullscreen}
                 className="bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-md px-2 py-1 text-xs font-mono text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-[var(--border-focus)]"
               >
                 <option value="javascript">JavaScript (Node.js)</option>
@@ -530,6 +621,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
 
               <button
                 onClick={() => setCode(currentQuestion.starterCode[language] || '')}
+                disabled={!isFullscreen}
                 className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer"
                 title="Reset to starter template"
               >
@@ -564,6 +656,21 @@ export const StudentAssessmentIDEPage: React.FC = () => {
               spellCheck={false}
               autoCapitalize="none"
             />
+            {!isFullscreen && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--bg-canvas)]/95 p-6 text-center">
+                <div className="max-w-sm space-y-3">
+                  <Shield className="w-7 h-7 mx-auto text-amber-500" />
+                  <p className="font-semibold text-[var(--text-primary)]">Code editing is paused</p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Return to fullscreen to continue editing your solution.
+                  </p>
+                  <Button variant="primary" size="sm" onClick={() => void enterFullscreen()}>
+                    Return to Fullscreen
+                  </Button>
+                  {actionError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{actionError}</p>}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Action Bar (Run Sample Tests & Submit Solution) */}
